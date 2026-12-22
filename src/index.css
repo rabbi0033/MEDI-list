@@ -4,8 +4,10 @@
 @layer base {
   :root {
     color-scheme: light;
-    --font-sans-en: 'Plus Jakarta Sans', 'Hind Siliguri', -apple-system, BlinkMacSystemFont, sans-serif;
-    --font-sans-bn: 'Hind Siliguri', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-display-en: 'SF Pro Display', -apple-system, BlinkMacSystemFont, 'Inter', 'Hind Siliguri', sans-serif;
+    --font-sans-en: 'SF Pro Text', 'SF Pro Display', -apple-system, BlinkMacSystemFont, 'Inter', 'Hind Siliguri', sans-serif;
+    --font-display-bn: 'Anek Bangla', 'Hind Siliguri', 'SF Pro Display', -apple-system, sans-serif;
+    --font-sans-bn: 'Hind Siliguri', 'Anek Bangla', 'Inter', -apple-system, sans-serif;
     --font-mono-data: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
   }
 
@@ -15,13 +17,32 @@
 
   html {
     font-family: var(--font-sans-en);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
     -webkit-tap-highlight-color: transparent;
     overscroll-behavior-y: contain;
     scroll-behavior: smooth;
   }
 
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: var(--font-display-en);
+    letter-spacing: -0.015em;
+  }
+
   html[lang="bn"] {
     font-family: var(--font-sans-bn);
+    letter-spacing: 0;
+  }
+
+  html[lang="bn"] h1,
+  html[lang="bn"] h2,
+  html[lang="bn"] h3,
+  html[lang="bn"] .font-display {
+    font-family: var(--font-display-bn);
     letter-spacing: 0;
   }
 

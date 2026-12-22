@@ -410,7 +410,7 @@ function AppShell() {
                   <Icon className="w-[19px] h-[19px]" strokeWidth={isActive ? 2.3 : 1.85} />
                 </span>
                 <span
-                  className={`text-[10.5px] leading-none truncate max-w-[70px] ${
+                  className={`text-[10.5px] leading-[1.35] truncate max-w-[72px] ${
                     isActive ? 'font-semibold' : 'font-medium'
                   }`}
                 >

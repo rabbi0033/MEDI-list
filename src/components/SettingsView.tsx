@@ -16,6 +16,7 @@ import {
 import { useLedger } from '../context/LedgerContext';
 import { formatQuantity, getValidationMessage } from '../i18n/translations';
 import { firebaseProjectInfo } from '../lib/firebase';
+import { isNativeAndroid } from '../lib/androidBridge';
 import {
   SUPPORTED_CURRENCIES,
   type AppLanguage,
@@ -212,8 +213,8 @@ export function SettingsView() {
     <div className="space-y-4">
       <h1 className="sr-only">{t.settings.title}</h1>
 
-      {/* Install MEDI list on Phone (PWA) */}
-      {!isInstalled && (
+      {/* Install MEDI list on Phone (PWA — hidden when already installed or inside native Android APK) */}
+      {!isInstalled && !isNativeAndroid() && (
         <section className="bg-white dark:bg-[#151920] border border-[#0F766E]/25 dark:border-[#2DD4BF]/25 rounded-2xl p-4 space-y-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <div className="flex items-start gap-3">
             <div className="w-9 h-9 rounded-xl bg-[#0F766E]/10 dark:bg-[#2DD4BF]/15 text-[#0F766E] dark:text-[#2DD4BF] flex items-center justify-center shrink-0">

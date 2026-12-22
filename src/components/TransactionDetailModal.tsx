@@ -928,7 +928,7 @@ export function TransactionDetailModal({
               <button
                 type="button"
                 onClick={() => openEditTransaction('edit')}
-                className="inline-flex items-center gap-1.5 min-h-[36px] px-2.5 py-1.5 rounded-xl border border-[#E2E8F0] dark:border-[#232934] text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC] active:scale-95 transition-all shrink-0 cursor-pointer"
+                className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-1.5 rounded-xl border border-[#E2E8F0] dark:border-[#232934] bg-white dark:bg-[#151920] text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC] active:scale-[0.96] transition-all shrink-0 cursor-pointer"
               >
                 <Edit3 className="w-3.5 h-3.5" />
                 {t.transactions.editOrCorrect}
@@ -940,7 +940,7 @@ export function TransactionDetailModal({
               <div className="grid grid-cols-3 gap-2">
                 <div className="min-w-0">
                   <span className="block text-[10.5px] text-[#64748B] dark:text-[#94A3B8] truncate">
-                    {t.transactions.currentAmountLabel}
+                    {t.transactions.colTotal}
                   </span>
                   <span className="text-[15px] font-bold tabular-nums text-[#0F172A] dark:text-[#F8FAFC] block truncate">
                     {tx.totalAmount !== null

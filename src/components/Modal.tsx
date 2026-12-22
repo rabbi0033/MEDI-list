@@ -42,7 +42,7 @@ export function Modal({
     <div
       className={`${
         isScoped ? 'absolute' : 'fixed'
-      } inset-0 z-50 pointer-events-auto flex items-end justify-center bg-[#0B0E11]/55 backdrop-blur-[2px] animate-fade-in`}
+      } inset-0 z-50 pointer-events-auto flex items-end justify-center bg-[#0B0E11]/55 backdrop-blur-[3px] animate-fade-in`}
       role="dialog"
       aria-modal="true"
       aria-label={title}
@@ -50,7 +50,7 @@ export function Modal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-h-[88%] flex flex-col bg-white dark:bg-[#151920] border-t border-[#E2E8F0] dark:border-[#232934] rounded-t-[26px] shadow-2xl overflow-hidden animate-sheet-enter pb-safe">
+      <div className="w-full max-h-[88%] flex flex-col bg-white dark:bg-[#151920] border-t border-[#E2E8F0] dark:border-[#232934] rounded-t-[28px] shadow-2xl overflow-hidden animate-sheet-enter pb-safe">
         {/* Native Bottom Sheet Drag Handle */}
         <div className="pt-2.5 pb-1 flex justify-center shrink-0" aria-hidden="true">
           <span className="w-10 h-1 rounded-full bg-[#CBD5E1] dark:bg-[#333B4A]" />
@@ -58,7 +58,7 @@ export function Modal({
 
         <div className="flex items-start justify-between gap-3 px-4 pt-1 pb-3 border-b border-[#E2E8F0] dark:border-[#232934] shrink-0">
           <div className="min-w-0">
-            <h2 className="text-[15px] font-semibold text-[#0F172A] dark:text-[#F8FAFC] leading-snug">
+            <h2 className="text-[15.5px] font-semibold text-[#0F172A] dark:text-[#F8FAFC] leading-snug">
               {title}
             </h2>
             {subtitle && (
@@ -71,7 +71,7 @@ export function Modal({
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="min-w-[38px] min-h-[38px] -mr-1 -mt-1 flex items-center justify-center rounded-full text-[#64748B] hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:text-white active:bg-[#F1F5F9] dark:active:bg-[#222833] transition-colors shrink-0 cursor-pointer"
+            className="min-w-[44px] min-h-[44px] -mr-2 -mt-1.5 flex items-center justify-center rounded-full text-[#64748B] hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:text-white active:bg-[#F1F5F9] dark:active:bg-[#222833] active:scale-95 transition-all shrink-0 cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>

@@ -18,7 +18,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: 'npm'
 
       - name: Setup Java 21 (Temurin)
         uses: actions/setup-java@v4
@@ -29,8 +28,14 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
+      - name: Accept Android SDK licenses
+        run: yes | sdkmanager --licenses > /dev/null 2>&1 || true
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
       - name: Install dependencies
-        run: npm install
+        run: npm install --legacy-peer-deps --no-audit --no-fund
 
       - name: Run TypeScript check & unit tests
         run: |
@@ -47,10 +52,19 @@ jobs:
 
       - name: Build Android Debug APK
         working-directory: android
-        run: ./gradlew assembleDebug
+        run: ./gradlew assembleDebug --stacktrace
 
-      - name: Rename APK for easy download
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk MEDI-list-debug.apk
+      - name: Verify & rename APK for download
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk MEDI-list-debug.apk
+          ls -lh MEDI-list-debug.apk
+          {
+            echo "## MEDI list Android APK Built Successfully"
+            echo ""
+            echo "- **File:** \`MEDI-list-debug.apk\`"
+            echo "- **Size:** $(du -h MEDI-list-debug.apk | cut -f1)"
+            echo "- **Install:** Download the **MEDI-list-debug-apk** artifact below, unzip it, copy \`MEDI-list-debug.apk\` to your Android phone via USB (or open directly on your phone), and tap to install."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload MEDI-list-debug.apk artifact
         uses: actions/upload-artifact@v4
