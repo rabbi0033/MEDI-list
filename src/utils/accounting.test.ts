@@ -1,0 +1,372 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  calculateAllPharmacySummaries,
+  calculatePharmacySummary,
+  computePaymentStatus,
+  computeRemainingAmount,
+  enrichTransactions,
+  filterTransactions,
+  roundMoney,
+  validatePaymentAgainstTransaction,
+} from './accounting';
+import {
+  findDuplicateMedicine,
+  normalizeName,
+  validateBackupJson,
+  validateTransactionInput,
+} from './validation';
+import type {
+  AuditLogRecord,
+  MedicineRecord,
+  PaymentRecord,
+  PharmacyRecord,
+  TransactionRecord,
+} from '../types/ledger';
+
+const nowIso = '2026-12-22T10:00:00.000Z';
+
+const pharmacyA: PharmacyRecord = {
+  id: 'ph_a',
+  ownerId: 'owner_1',
+  name: 'Pharmacy A',
+  normalizedName: 'pharmacy a',
+  phone: '01711000001',
+  address: 'Dhanmondi',
+  categoryId: 'cat_reg',
+  categoryName: 'Regular Pharmacy',
+  createdAt: nowIso,
+  updatedAt: nowIso,
+};
+
+const pharmacyB: PharmacyRecord = {
+  id: 'ph_b',
+  ownerId: 'owner_1',
+  name: 'Pharmacy B',
+  normalizedName: 'pharmacy b',
+  phone: '',
+  address: '',
+  categoryId: '',
+  categoryName: '',
+  createdAt: nowIso,
+  updatedAt: nowIso,
+};
+
+test('roundMoney avoids floating point drift', () => {
+  assert.equal(roundMoney(0.1 + 0.2), 0.3);
+  assert.equal(roundMoney(199.995), 200);
+});
+
+test('no-amount transaction creates zero receivable and zero payable', () => {
+  const txNoAmount: TransactionRecord = {
+    id: 'tx_no_amt',
+    ownerId: 'owner_1',
+    pharmacyId: 'ph_b',
+    pharmacyName: 'Pharmacy B',
+    type: 'received',
+    medicineId: 'med_1',
+    medicineName: 'Napa',
+    quantity: 10,
+    unit: 'packets',
+    totalAmount: null,
+    originalAmount: null,
+    transactionDate: '2026-12-22',
+    notes: '',
+    editCount: 0,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+
+  const enriched = enrichTransactions([txNoAmount], [], []);
+  assert.equal(enriched[0].paymentStatus, 'no_amount');
+  assert.equal(enriched[0].remainingAmount, 0);
+
+  const summary = calculatePharmacySummary(pharmacyB, enriched);
+  assert.equal(summary.totalReceivable, 0);
+  assert.equal(summary.totalPayable, 0);
+  assert.equal(summary.netBalance, 0);
+  assert.equal(summary.unpricedCount, 1);
+});
+
+test('multiple partial payments reduce remaining balance accurately until settled', () => {
+  const tx: TransactionRecord = {
+    id: 'tx_1',
+    ownerId: 'owner_1',
+    pharmacyId: 'ph_a',
+    pharmacyName: 'Pharmacy A',
+    type: 'received',
+    medicineId: 'med_1',
+    medicineName: 'Napa',
+    quantity: 10,
+    unit: 'packets',
+    totalAmount: 500,
+    originalAmount: 500,
+    transactionDate: '2026-12-22',
+    notes: '',
+    editCount: 0,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+
+  const partialPayments: PaymentRecord[] = [
+    {
+      id: 'pay_1',
+      ownerId: 'owner_1',
+      transactionId: 'tx_1',
+      pharmacyId: 'ph_a',
+      transactionType: 'received',
+      amount: 200,
+      paymentDate: '2026-12-22',
+      note: 'Cash installment 1',
+      editCount: 0,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    },
+    {
+      id: 'pay_2',
+      ownerId: 'owner_1',
+      transactionId: 'tx_1',
+      pharmacyId: 'ph_a',
+      transactionType: 'received',
+      amount: 100,
+      paymentDate: '2026-12-24',
+      note: 'Installment 2',
+      editCount: 0,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    },
+  ];
+
+  const enrichedPartial = enrichTransactions([tx], partialPayments, []);
+  assert.equal(enrichedPartial[0].paidAmount, 300);
+  assert.equal(enrichedPartial[0].remainingAmount, 200);
+  assert.equal(enrichedPartial[0].paymentStatus, 'partial');
+
+  // Overpayment must be rejected
+  assert.deepEqual(
+    validatePaymentAgainstTransaction(enrichedPartial[0], 250),
+    { valid: false, reasonKey: 'exceedsRemaining' },
+  );
+
+  // Final installment settles remaining 200
+  assert.deepEqual(
+    validatePaymentAgainstTransaction(enrichedPartial[0], 200),
+    { valid: true },
+  );
+
+  const finalPayment: PaymentRecord = {
+    id: 'pay_3',
+    ownerId: 'owner_1',
+    transactionId: 'tx_1',
+    pharmacyId: 'ph_a',
+    transactionType: 'received',
+    amount: 200,
+    paymentDate: '2026-12-26',
+    note: 'Final payment',
+    editCount: 0,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+
+  const enrichedPaid = enrichTransactions([tx], [...partialPayments, finalPayment], []);
+  assert.equal(enrichedPaid[0].paidAmount, 500);
+  assert.equal(enrichedPaid[0].remainingAmount, 0);
+  assert.equal(enrichedPaid[0].paymentStatus, 'paid');
+});
+
+test('mutual adjustment example: owe 100, receivable 70 => net -30 without altering original amounts', () => {
+  const txs: TransactionRecord[] = [
+    {
+      id: 'tx_rec',
+      ownerId: 'owner_1',
+      pharmacyId: 'ph_a',
+      pharmacyName: 'Pharmacy A',
+      type: 'received',
+      medicineId: 'med_1',
+      medicineName: 'Napa',
+      quantity: 2,
+      unit: 'packets',
+      totalAmount: 100,
+      originalAmount: 100,
+      transactionDate: '2026-12-22',
+      notes: '',
+      editCount: 0,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    },
+    {
+      id: 'tx_giv',
+      ownerId: 'owner_1',
+      pharmacyId: 'ph_a',
+      pharmacyName: 'Pharmacy A',
+      type: 'given',
+      medicineId: 'med_2',
+      medicineName: 'Seclo 20',
+      quantity: 1.5,
+      unit: 'boxes',
+      totalAmount: 70,
+      originalAmount: 70,
+      transactionDate: '2026-12-23',
+      notes: '',
+      editCount: 0,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    },
+  ];
+
+  const enriched = enrichTransactions(txs, [], []);
+  const { pharmacySummaries, globalSummary } = calculateAllPharmacySummaries(
+    [pharmacyA, pharmacyB],
+    enriched,
+  );
+
+  const summaryA = pharmacySummaries.find((s) => s.pharmacy.id === 'ph_a')!;
+  assert.equal(summaryA.totalReceivable, 70);
+  assert.equal(summaryA.totalPayable, 100);
+  assert.equal(summaryA.netBalance, -30);
+
+  // Original transaction totals remain untouched
+  assert.equal(enriched.find((t) => t.id === 'tx_rec')?.totalAmount, 100);
+  assert.equal(enriched.find((t) => t.id === 'tx_giv')?.totalAmount, 70);
+
+  // Global summary matches
+  assert.equal(globalSummary.totalReceivable, 70);
+  assert.equal(globalSummary.totalPayable, 100);
+  assert.equal(globalSummary.netBalance, -30);
+});
+
+test('filterTransactions filters by search, pharmacy, type, paymentStatus, and date range', () => {
+  const txs: TransactionRecord[] = [
+    {
+      id: 'tx_1',
+      ownerId: 'owner_1',
+      pharmacyId: 'ph_a',
+      pharmacyName: 'Pharmacy A',
+      type: 'received',
+      medicineId: 'med_1',
+      medicineName: 'Napa Extra',
+      quantity: 10,
+      unit: 'packets',
+      totalAmount: 500,
+      originalAmount: 500,
+      transactionDate: '2026-12-20',
+      notes: 'Urgent order',
+      editCount: 0,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    },
+    {
+      id: 'tx_2',
+      ownerId: 'owner_1',
+      pharmacyId: 'ph_b',
+      pharmacyName: 'Pharmacy B',
+      type: 'given',
+      medicineId: 'med_2',
+      medicineName: 'Seclo',
+      quantity: 5,
+      unit: 'strips',
+      totalAmount: null,
+      originalAmount: null,
+      transactionDate: '2026-12-22',
+      notes: '',
+      editCount: 0,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    },
+  ];
+  const enriched = enrichTransactions(txs, [], []);
+
+  const onlyNoAmount = filterTransactions(enriched, {
+    search: '',
+    pharmacyId: 'all',
+    type: 'all',
+    paymentStatus: 'no_amount',
+    dateFrom: '',
+    dateTo: '',
+  });
+  assert.equal(onlyNoAmount.length, 1);
+  assert.equal(onlyNoAmount[0].id, 'tx_2');
+
+  const searchNapa = filterTransactions(enriched, {
+    search: 'napa',
+    pharmacyId: 'ph_a',
+    type: 'received',
+    paymentStatus: 'unpaid',
+    dateFrom: '2026-12-19',
+    dateTo: '2026-12-21',
+  });
+  assert.equal(searchNapa.length, 1);
+  assert.equal(searchNapa[0].id, 'tx_1');
+});
+
+test('validation prevents invalid quantities, supports decimals and optional amounts, and catches duplicate medicines', () => {
+  const validNoAmount = validateTransactionInput({
+    pharmacyId: 'ph_a',
+    type: 'given',
+    medicineName: 'Napa',
+    quantityRaw: '2.5',
+    unit: 'boxes',
+    totalAmountRaw: '',
+    transactionDate: '2026-12-22',
+    notes: '',
+  });
+  assert.equal(validNoAmount.ok, true);
+  if (validNoAmount.ok) {
+    assert.equal(validNoAmount.data.quantity, 2.5);
+    assert.equal(validNoAmount.data.totalAmount, null);
+  }
+
+  const invalidQty = validateTransactionInput({
+    pharmacyId: 'ph_a',
+    type: 'given',
+    medicineName: 'Napa',
+    quantityRaw: '0',
+    unit: '',
+    totalAmountRaw: '100',
+    transactionDate: '2026-12-22',
+    notes: '',
+  });
+  assert.equal(invalidQty.ok, false);
+
+  const medicines: MedicineRecord[] = [
+    {
+      id: 'med_1',
+      ownerId: 'owner_1',
+      name: 'Napa Extra',
+      normalizedName: normalizeName('Napa Extra'),
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    },
+  ];
+  assert.ok(findDuplicateMedicine(medicines, '  napa   extra '));
+  assert.equal(findDuplicateMedicine(medicines, 'Seclo'), undefined);
+});
+
+test('backup validation accepts valid MedLedger payload and rejects malformed JSON', () => {
+  const validJson = JSON.stringify({
+    version: 1,
+    exportedAt: nowIso,
+    app: 'MedLedger',
+    categories: [],
+    pharmacies: [pharmacyA],
+    medicines: [],
+    transactions: [],
+    payments: [],
+    auditLogs: [] as AuditLogRecord[],
+  });
+  const okResult = validateBackupJson(validJson);
+  assert.equal(okResult.valid, true);
+  assert.equal(okResult.summary?.pharmacies, 1);
+
+  assert.equal(validateBackupJson('not json').valid, false);
+  assert.equal(validateBackupJson(JSON.stringify({ app: 'Other' })).valid, false);
+});
+
+test('computeRemainingAmount and computePaymentStatus handle edge cases safely', () => {
+  assert.equal(computeRemainingAmount(null, 0), 0);
+  assert.equal(computePaymentStatus(null, 0), 'no_amount');
+  assert.equal(computePaymentStatus(0, 0), 'paid');
+  assert.equal(computePaymentStatus(500, 0), 'unpaid');
+  assert.equal(computePaymentStatus(500, 150), 'partial');
+  assert.equal(computePaymentStatus(500, 500), 'paid');
+});

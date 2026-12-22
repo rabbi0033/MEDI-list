@@ -1,0 +1,6 @@
+{
+  "name": "MedLedger — Medicine Exchange & Mutual Due Manager",
+  "description": "Production-grade medicine exchange, mutual debt adjustment, and auditable payment ledger for pharmacy owners with Google Authentication, Cloud Firestore sync, and full English & Bangla localization.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

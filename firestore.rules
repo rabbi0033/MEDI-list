@@ -1,0 +1,434 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAuthorizedOwner() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'contact.econode.official@gmail.com';
+    }
+
+    function isValidDateString(val) {
+      return val is string && val.size() == 10 && val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptionalAmount(data, key) {
+      return !(key in data)
+        || data[key] == null
+        || (data[key] is number && data[key] >= 0 && data[key] <= 999999999);
+    }
+
+    // --- Validation Blueprints ---
+    function isValidCategory(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'normalizedName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'normalizedName', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.normalizedName is string && data.normalizedName.size() >= 1 && data.normalizedName.size() <= 80
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPharmacy(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'normalizedName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId',
+          'name',
+          'normalizedName',
+          'phone',
+          'address',
+          'categoryId',
+          'categoryName',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.normalizedName is string && data.normalizedName.size() >= 1 && data.normalizedName.size() <= 120
+        && isOptionalString(data, 'phone', 40)
+        && isOptionalString(data, 'address', 300)
+        && isOptionalString(data, 'categoryId', 128)
+        && isOptionalString(data, 'categoryName', 80)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMedicine(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'normalizedName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'normalizedName', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 140
+        && data.normalizedName is string && data.normalizedName.size() >= 1 && data.normalizedName.size() <= 140
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'pharmacyId',
+          'pharmacyName',
+          'type',
+          'medicineName',
+          'quantity',
+          'transactionDate',
+          'editCount',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'pharmacyId',
+          'pharmacyName',
+          'type',
+          'medicineId',
+          'medicineName',
+          'quantity',
+          'unit',
+          'totalAmount',
+          'originalAmount',
+          'transactionDate',
+          'notes',
+          'editCount',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.pharmacyId)
+        && data.pharmacyName is string && data.pharmacyName.size() >= 1 && data.pharmacyName.size() <= 120
+        && data.type in ['received', 'given']
+        && isOptionalString(data, 'medicineId', 128)
+        && data.medicineName is string && data.medicineName.size() >= 1 && data.medicineName.size() <= 140
+        && data.quantity is number && data.quantity > 0 && data.quantity <= 9999999
+        && isOptionalString(data, 'unit', 32)
+        && isOptionalAmount(data, 'totalAmount')
+        && isOptionalAmount(data, 'originalAmount')
+        && isValidDateString(data.transactionDate)
+        && isOptionalString(data, 'notes', 500)
+        && data.editCount is number && data.editCount >= 0 && data.editCount <= 100000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPayment(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'transactionId',
+          'pharmacyId',
+          'transactionType',
+          'amount',
+          'paymentDate',
+          'editCount',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'transactionId',
+          'pharmacyId',
+          'transactionType',
+          'amount',
+          'paymentDate',
+          'note',
+          'editCount',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.transactionId)
+        && isValidId(data.pharmacyId)
+        && data.transactionType in ['received', 'given']
+        && data.amount is number && data.amount > 0 && data.amount <= 999999999
+        && isValidDateString(data.paymentDate)
+        && isOptionalString(data, 'note', 300)
+        && data.editCount is number && data.editCount >= 0 && data.editCount <= 100000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'entityType',
+          'entityId',
+          'transactionId',
+          'pharmacyId',
+          'action',
+          'originalValues',
+          'updatedValues',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'entityType',
+          'entityId',
+          'transactionId',
+          'pharmacyId',
+          'action',
+          'reason',
+          'adjustmentDelta',
+          'originalValues',
+          'updatedValues',
+          'createdAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.entityType in ['transaction', 'payment']
+        && isValidId(data.entityId)
+        && isValidId(data.transactionId)
+        && isValidId(data.pharmacyId)
+        && data.action in ['edit', 'amount_added', 'correction_entry', 'payment_edited']
+        && isOptionalString(data, 'reason', 300)
+        && (!('adjustmentDelta' in data) || data.adjustmentDelta == null || (data.adjustmentDelta is number && data.adjustmentDelta >= -999999999 && data.adjustmentDelta <= 999999999))
+        && data.originalValues is map && data.originalValues.size() <= 20
+        && data.updatedValues is map && data.updatedValues.size() <= 20
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSettings(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'language',
+          'theme',
+          'currencyCode',
+          'currencySymbol',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'language',
+          'theme',
+          'currencyCode',
+          'currencySymbol',
+          'pharmacyName',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.language in ['en', 'bn']
+        && data.theme in ['light', 'dark', 'system']
+        && data.currencyCode in ['BDT', 'USD', 'INR', 'GBP', 'EUR']
+        && data.currencySymbol is string && data.currencySymbol.size() >= 1 && data.currencySymbol.size() <= 4
+        && isOptionalString(data, 'pharmacyName', 120)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    match /categories/{categoryId} {
+      allow get: if isAuthorizedOwner() && isValidId(categoryId) && existing().ownerId == request.auth.uid;
+      allow list: if isAuthorizedOwner() && existing().ownerId == request.auth.uid;
+      allow create: if isAuthorizedOwner()
+        && isValidId(categoryId)
+        && isValidCategory(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAuthorizedOwner()
+        && isValidId(categoryId)
+        && isValidCategory(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'normalizedName', 'updatedAt']);
+      allow delete: if isAuthorizedOwner() && isValidId(categoryId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /pharmacies/{pharmacyId} {
+      allow get: if isAuthorizedOwner() && isValidId(pharmacyId) && existing().ownerId == request.auth.uid;
+      allow list: if isAuthorizedOwner() && existing().ownerId == request.auth.uid;
+      allow create: if isAuthorizedOwner()
+        && isValidId(pharmacyId)
+        && isValidPharmacy(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAuthorizedOwner()
+        && isValidId(pharmacyId)
+        && isValidPharmacy(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name',
+          'normalizedName',
+          'phone',
+          'address',
+          'categoryId',
+          'categoryName',
+          'updatedAt'
+        ]);
+      allow delete: if isAuthorizedOwner() && isValidId(pharmacyId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /medicines/{medicineId} {
+      allow get: if isAuthorizedOwner() && isValidId(medicineId) && existing().ownerId == request.auth.uid;
+      allow list: if isAuthorizedOwner() && existing().ownerId == request.auth.uid;
+      allow create: if isAuthorizedOwner()
+        && isValidId(medicineId)
+        && isValidMedicine(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAuthorizedOwner()
+        && isValidId(medicineId)
+        && isValidMedicine(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'normalizedName', 'updatedAt']);
+      allow delete: if isAuthorizedOwner() && isValidId(medicineId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /transactions/{transactionId} {
+      allow get: if isAuthorizedOwner() && isValidId(transactionId) && existing().ownerId == request.auth.uid;
+      allow list: if isAuthorizedOwner() && existing().ownerId == request.auth.uid;
+      allow create: if isAuthorizedOwner()
+        && isValidId(transactionId)
+        && isValidTransaction(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/pharmacies/$(incoming().pharmacyId))
+        && get(/databases/$(database)/documents/pharmacies/$(incoming().pharmacyId)).data.ownerId == request.auth.uid;
+      allow update: if isAuthorizedOwner()
+        && isValidId(transactionId)
+        && isValidTransaction(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().pharmacyId == existing().pharmacyId
+        && incoming().type == existing().type
+        && incoming().createdAt == existing().createdAt
+        && (existing().originalAmount == null || incoming().originalAmount == existing().originalAmount)
+        && incoming().updatedAt == request.time
+        && incoming().editCount == existing().editCount + 1
+        && (
+          // Action 1: Audited transaction edit or initial amount addition
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'medicineId',
+            'medicineName',
+            'quantity',
+            'unit',
+            'totalAmount',
+            'originalAmount',
+            'transactionDate',
+            'notes',
+            'editCount',
+            'updatedAt'
+          ]) ||
+          // Action 2: Correction entry adjustment to amount
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'totalAmount',
+            'notes',
+            'editCount',
+            'updatedAt'
+          ])
+        );
+      // Financial records are permanent and strictly non-deletable
+      allow delete: if isAuthorizedOwner() && isValidId(pharmacyId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /payments/{paymentId} {
+      allow get: if isAuthorizedOwner() && isValidId(paymentId) && existing().ownerId == request.auth.uid;
+      allow list: if isAuthorizedOwner() && existing().ownerId == request.auth.uid;
+      allow create: if isAuthorizedOwner()
+        && isValidId(paymentId)
+        && isValidPayment(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/transactions/$(incoming().transactionId))
+        && get(/databases/$(database)/documents/transactions/$(incoming().transactionId)).data.ownerId == request.auth.uid;
+      allow update: if isAuthorizedOwner()
+        && isValidId(paymentId)
+        && isValidPayment(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().transactionId == existing().transactionId
+        && incoming().pharmacyId == existing().pharmacyId
+        && incoming().transactionType == existing().transactionType
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().editCount == existing().editCount + 1
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'amount',
+          'paymentDate',
+          'note',
+          'editCount',
+          'updatedAt'
+        ]);
+      // Payment records are permanent and strictly non-deletable
+      allow delete: if isAuthorizedOwner() && isValidId(medicineId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /auditLogs/{auditLogId} {
+      allow get: if isAuthorizedOwner() && isValidId(auditLogId) && existing().ownerId == request.auth.uid;
+      allow list: if isAuthorizedOwner() && existing().ownerId == request.auth.uid;
+      allow create: if isAuthorizedOwner()
+        && isValidId(auditLogId)
+        && isValidAuditLog(incoming())
+        && incoming().createdAt == request.time;
+      // Audit logs are strictly append-only and immutable
+      allow update, delete: if false;
+    }
+
+    match /settings/{userId} {
+      allow get: if isAuthorizedOwner() && isValidId(userId) && userId == request.auth.uid && existing().ownerId == request.auth.uid;
+      allow list: if false;
+      allow create: if isAuthorizedOwner()
+        && isValidId(userId)
+        && userId == request.auth.uid
+        && isValidSettings(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAuthorizedOwner()
+        && isValidId(userId)
+        && userId == request.auth.uid
+        && isValidSettings(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'language',
+          'theme',
+          'currencyCode',
+          'currencySymbol',
+          'pharmacyName',
+          'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+  }
+}
