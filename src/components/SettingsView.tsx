@@ -14,7 +14,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { useLedger } from '../context/LedgerContext';
-import { getValidationMessage } from '../i18n/translations';
+import { formatQuantity, getValidationMessage } from '../i18n/translations';
 import { firebaseProjectInfo } from '../lib/firebase';
 import {
   SUPPORTED_CURRENCIES,
@@ -170,11 +170,16 @@ export function SettingsView() {
   const handleBackupFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const text = await file.text();
-    const result = validateBackupJson(text);
-    setRestoreValidation(result);
-    if (fileInputRef.current) {
-      fileInputRef.current.value = '';
+    try {
+      const text = await file.text();
+      const result = validateBackupJson(text);
+      setRestoreValidation(result);
+    } catch {
+      setRestoreValidation({ valid: false, errorKey: 'backup.readFailed' });
+    } finally {
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
     }
   };
 
@@ -183,7 +188,7 @@ export function SettingsView() {
     setRestoring(true);
     try {
       const res = await restoreBackup(restoreValidation.payload);
-      showToast(`${t.settings.restoreSuccess} (+${res.addedCount})`);
+      showToast(`${t.settings.restoreSuccess} (+${formatQuantity(res.addedCount, language)})`);
       setRestoreValidation(null);
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err), 'error');
@@ -415,10 +420,13 @@ export function SettingsView() {
                 {t.settings.restorePreviewTitle}
               </p>
               <p className="text-xs text-[#64748B] dark:text-[#94A3B8] tabular-nums">
-                {t.nav.pharmacies}: {restoreValidation.summary.pharmacies} · {t.nav.medicines}:{' '}
-                {restoreValidation.summary.medicines} · {t.nav.transactions}:{' '}
-                {restoreValidation.summary.transactions} · {t.payments.sectionTitle}:{' '}
-                {restoreValidation.summary.payments}
+                {t.nav.pharmacies}: {formatQuantity(restoreValidation.summary.pharmacies, language)}{' '}
+                · {t.nav.medicines}:{' '}
+                {formatQuantity(restoreValidation.summary.medicines, language)} ·{' '}
+                {t.nav.transactions}:{' '}
+                {formatQuantity(restoreValidation.summary.transactions, language)} ·{' '}
+                {t.payments.sectionTitle}:{' '}
+                {formatQuantity(restoreValidation.summary.payments, language)}
               </p>
               <div className="grid grid-cols-2 gap-2">
                 <button

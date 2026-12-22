@@ -357,7 +357,7 @@ service cloud.firestore {
           ])
         );
       // Financial records are permanent and strictly non-deletable
-      allow delete: if isAuthorizedOwner() && isValidId(pharmacyId) && existing().ownerId == request.auth.uid;
+      allow delete: if false;
     }
 
     match /payments/{paymentId} {
@@ -389,7 +389,7 @@ service cloud.firestore {
           'updatedAt'
         ]);
       // Payment records are permanent and strictly non-deletable
-      allow delete: if isAuthorizedOwner() && isValidId(medicineId) && existing().ownerId == request.auth.uid;
+      allow delete: if false;
     }
 
     match /auditLogs/{auditLogId} {

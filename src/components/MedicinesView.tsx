@@ -1,12 +1,19 @@
 import React, { useMemo, useState } from 'react';
 import { Edit3, Pill, Plus, Search, Trash2 } from 'lucide-react';
 import { useLedger } from '../context/LedgerContext';
+import { useTwoTapConfirm } from '../hooks/useTwoTapConfirm';
+import { formatQuantity } from '../i18n/translations';
 import type { MedicineRecord } from '../types/ledger';
 import { Modal } from './Modal';
 
-export function MedicinesView() {
+interface MedicinesViewProps {
+  onSelectMedicine: (medicineName: string) => void;
+}
+
+export function MedicinesView({ onSelectMedicine }: MedicinesViewProps) {
   const {
     t,
+    language,
     medicines,
     transactions,
     addMedicine,
@@ -21,6 +28,7 @@ export function MedicinesView() {
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const deleteConfirm = useTwoTapConfirm();
 
   const usageMap = useMemo(() => {
     const counts = new Map<string, number>();
@@ -73,15 +81,7 @@ export function MedicinesView() {
   };
 
   const handleDelete = async (med: MedicineRecord) => {
-    try {
-      await removeMedicine(med.id);
-      showToast(`${t.medicines.deletedMedicine}: ${med.name}`, 'info');
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : String(err), 'error');
-    }
-  };
-
-  const handleDelete = async (med: MedicineRecord) => {
+    if (!deleteConfirm.tap(med.id)) return;
     try {
       await removeMedicine(med.id);
       showToast(`${t.medicines.deletedMedicine}: ${med.name}`, 'info');
@@ -143,13 +143,18 @@ export function MedicinesView() {
           {filteredMedicines.map((med) => {
             const count =
               usageMap.get(med.id) ?? usageMap.get(med.normalizedName) ?? 0;
+            const isArmed = deleteConfirm.armedId === med.id;
             return (
               <div
                 key={med.id}
-                className="px-3.5 py-3 flex items-center justify-between gap-3"
+                className="px-3.5 py-2.5 flex items-center justify-between gap-2"
               >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-8 h-8 rounded-xl bg-[#0F766E]/10 dark:bg-[#2DD4BF]/15 text-[#0F766E] dark:text-[#2DD4BF] flex items-center justify-center shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onSelectMedicine(med.name)}
+                  className="flex items-center gap-2.5 min-w-0 flex-1 text-left py-1 rounded-xl active:opacity-75 transition-opacity cursor-pointer"
+                >
+                  <div className="w-9 h-9 rounded-xl bg-[#0F766E]/10 dark:bg-[#2DD4BF]/15 text-[#0F766E] dark:text-[#2DD4BF] flex items-center justify-center shrink-0">
                     <Pill className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">
@@ -157,16 +162,19 @@ export function MedicinesView() {
                       {med.name}
                     </p>
                     <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] tabular-nums mt-0.5">
-                      {count} {t.medicines.usageCount}
+                      {formatQuantity(count, language)} {t.medicines.usageCount}
                     </p>
                   </div>
-                </div>
+                </button>
                 <div className="flex items-center gap-0.5 shrink-0">
                   <button
                     type="button"
-                    onClick={() => openEdit(med)}
+                    onClick={() => {
+                      deleteConfirm.disarm();
+                      openEdit(med);
+                    }}
                     aria-label={`${t.medicines.editMedicine} ${med.name}`}
-                    className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl text-[#64748B] hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:text-white active:bg-[#F1F5F9] dark:active:bg-[#222833] transition-colors cursor-pointer"
+                    className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-[#64748B] hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:text-white active:bg-[#F1F5F9] dark:active:bg-[#222833] transition-colors cursor-pointer"
                   >
                     <Edit3 className="w-4 h-4" />
                   </button>
@@ -174,9 +182,17 @@ export function MedicinesView() {
                     type="button"
                     onClick={() => void handleDelete(med)}
                     aria-label={`${t.medicines.deleteMedicine} ${med.name}`}
-                    className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl text-[#64748B] hover:text-[#DC2626] dark:text-[#94A3B8] dark:hover:text-[#FB7185] active:bg-[#DC2626]/10 transition-colors cursor-pointer"
+                    className={`min-w-[44px] min-h-[44px] px-2 flex items-center justify-center rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                      isArmed
+                        ? 'bg-[#DC2626] text-white shadow-xs'
+                        : 'text-[#64748B] hover:text-[#DC2626] dark:text-[#94A3B8] dark:hover:text-[#FB7185] active:bg-[#DC2626]/10'
+                    }`}
                   >
-                    <Trash2 className="w-4 h-4" />
+                    {isArmed ? (
+                      <span>{t.common.confirmDeleteShort}</span>
+                    ) : (
+                      <Trash2 className="w-4 h-4" />
+                    )}
                   </button>
                 </div>
               </div>

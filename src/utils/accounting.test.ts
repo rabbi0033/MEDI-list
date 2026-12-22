@@ -11,13 +11,16 @@ import {
   validatePaymentAgainstTransaction,
 } from './accounting';
 import {
+  escapeCsvCell,
   findDuplicateMedicine,
   normalizeName,
+  sanitizePhoneHref,
   validateBackupJson,
   validateTransactionInput,
 } from './validation';
 import type {
   AuditLogRecord,
+  CategoryRecord,
   MedicineRecord,
   PaymentRecord,
   PharmacyRecord,
@@ -369,4 +372,232 @@ test('computeRemainingAmount and computePaymentStatus handle edge cases safely',
   assert.equal(computePaymentStatus(500, 0), 'unpaid');
   assert.equal(computePaymentStatus(500, 150), 'partial');
   assert.equal(computePaymentStatus(500, 500), 'paid');
+});
+
+test('filterTransactions normalizes inverted dateFrom > dateTo ranges automatically', () => {
+  const txs: TransactionRecord[] = [
+    {
+      id: 'tx_d1',
+      ownerId: 'owner_1',
+      pharmacyId: 'ph_a',
+      pharmacyName: 'Pharmacy A',
+      type: 'received',
+      medicineId: 'med_1',
+      medicineName: 'Napa',
+      quantity: 5,
+      unit: 'strips',
+      totalAmount: 100,
+      originalAmount: 100,
+      transactionDate: '2026-12-20',
+      notes: '',
+      editCount: 0,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    },
+    {
+      id: 'tx_d2',
+      ownerId: 'owner_1',
+      pharmacyId: 'ph_a',
+      pharmacyName: 'Pharmacy A',
+      type: 'given',
+      medicineId: 'med_2',
+      medicineName: 'Seclo',
+      quantity: 3,
+      unit: 'boxes',
+      totalAmount: 150,
+      originalAmount: 150,
+      transactionDate: '2026-12-25',
+      notes: '',
+      editCount: 0,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    },
+  ];
+  const enriched = enrichTransactions(txs, [], []);
+  const res = filterTransactions(enriched, {
+    search: '',
+    pharmacyId: 'all',
+    type: 'all',
+    paymentStatus: 'all',
+    dateFrom: '2026-12-22',
+    dateTo: '2026-12-18',
+  });
+  assert.equal(res.length, 1);
+  assert.equal(res[0].id, 'tx_d1');
+});
+
+test('escapeCsvCell neutralizes formula prefixes on text while keeping numeric values intact', () => {
+  assert.equal(escapeCsvCell('=SUM(A1:A5)'), "'=SUM(A1:A5)");
+  assert.equal(escapeCsvCell('+1+1'), "'+1+1");
+  assert.equal(escapeCsvCell('-2+3'), "'-2+3");
+  assert.equal(escapeCsvCell('@cmd'), "'@cmd");
+  assert.equal(escapeCsvCell(-30), '-30');
+  assert.equal(escapeCsvCell('Pharmacy, "A"'), '"Pharmacy, ""A"""');
+  assert.equal(escapeCsvCell(null), '');
+});
+
+test('sanitizePhoneHref keeps valid dial characters and strips unsafe characters', () => {
+  assert.equal(sanitizePhoneHref('+880 1711-000000 (Main)'), '+8801711-000000');
+  assert.equal(sanitizePhoneHref('javascript:alert(1)'), '1');
+});
+
+test('validateBackupJson enforces categories, medicines, auditLogs, and parent-child referential integrity', () => {
+  const category: CategoryRecord = {
+    id: 'cat_reg',
+    ownerId: 'owner_1',
+    name: 'Regular Pharmacy',
+    normalizedName: 'regular pharmacy',
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+  const medicine: MedicineRecord = {
+    id: 'med_1',
+    ownerId: 'owner_1',
+    name: 'Napa',
+    normalizedName: 'napa',
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+  const tx: TransactionRecord = {
+    id: 'tx_1',
+    ownerId: 'owner_1',
+    pharmacyId: 'ph_a',
+    pharmacyName: 'Pharmacy A',
+    type: 'received',
+    medicineId: 'med_1',
+    medicineName: 'Napa',
+    quantity: 10,
+    unit: 'packets',
+    totalAmount: 500,
+    originalAmount: 500,
+    transactionDate: '2026-12-22',
+    notes: '',
+    editCount: 0,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+  const payment: PaymentRecord = {
+    id: 'pay_1',
+    ownerId: 'owner_1',
+    transactionId: 'tx_1',
+    pharmacyId: 'ph_a',
+    transactionType: 'received',
+    amount: 200,
+    paymentDate: '2026-12-22',
+    note: '',
+    editCount: 0,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+  const auditLog: AuditLogRecord = {
+    id: 'aud_1',
+    ownerId: 'owner_1',
+    entityType: 'transaction',
+    entityId: 'tx_1',
+    transactionId: 'tx_1',
+    pharmacyId: 'ph_a',
+    action: 'edit',
+    reason: 'Corrected quantity',
+    adjustmentDelta: null,
+    originalValues: { quantity: 8 },
+    updatedValues: { quantity: 10 },
+    createdAt: nowIso,
+  };
+
+  const fullValid = validateBackupJson(
+    JSON.stringify({
+      version: 1,
+      exportedAt: nowIso,
+      app: 'MEDI list',
+      categories: [category],
+      pharmacies: [pharmacyA],
+      medicines: [medicine],
+      transactions: [tx],
+      payments: [payment],
+      auditLogs: [auditLog],
+    }),
+  );
+  assert.equal(fullValid.valid, true);
+  assert.equal(fullValid.summary?.transactions, 1);
+  assert.equal(fullValid.summary?.payments, 1);
+
+  // Corrupt category
+  const badCategory = validateBackupJson(
+    JSON.stringify({
+      version: 1,
+      app: 'MEDI list',
+      categories: [{ id: 'bad id!', name: 'Test' }],
+      pharmacies: [],
+      medicines: [],
+      transactions: [],
+      payments: [],
+      auditLogs: [],
+    }),
+  );
+  assert.equal(badCategory.valid, false);
+  assert.equal(badCategory.errorKey, 'backup.corruptCategory');
+
+  // Corrupt medicine
+  const badMedicine = validateBackupJson(
+    JSON.stringify({
+      version: 1,
+      app: 'MEDI list',
+      categories: [],
+      pharmacies: [],
+      medicines: [{ id: 'med_1', name: '   ' }],
+      transactions: [],
+      payments: [],
+      auditLogs: [],
+    }),
+  );
+  assert.equal(badMedicine.valid, false);
+  assert.equal(badMedicine.errorKey, 'backup.corruptMedicine');
+
+  // Corrupt audit log
+  const badAudit = validateBackupJson(
+    JSON.stringify({
+      version: 1,
+      app: 'MEDI list',
+      categories: [],
+      pharmacies: [],
+      medicines: [],
+      transactions: [],
+      payments: [],
+      auditLogs: [{ ...auditLog, action: 'delete' }],
+    }),
+  );
+  assert.equal(badAudit.valid, false);
+  assert.equal(badAudit.errorKey, 'backup.corruptAuditLog');
+
+  // Orphan transaction referencing missing pharmacy
+  const orphanTx = validateBackupJson(
+    JSON.stringify({
+      version: 1,
+      app: 'MEDI list',
+      categories: [],
+      pharmacies: [pharmacyB],
+      medicines: [],
+      transactions: [tx],
+      payments: [],
+      auditLogs: [],
+    }),
+  );
+  assert.equal(orphanTx.valid, false);
+  assert.equal(orphanTx.errorKey, 'backup.brokenReference');
+
+  // Orphan payment referencing missing transaction
+  const orphanPay = validateBackupJson(
+    JSON.stringify({
+      version: 1,
+      app: 'MEDI list',
+      categories: [],
+      pharmacies: [pharmacyA],
+      medicines: [],
+      transactions: [],
+      payments: [payment],
+      auditLogs: [],
+    }),
+  );
+  assert.equal(orphanPay.valid, false);
+  assert.equal(orphanPay.errorKey, 'backup.brokenReference');
 });

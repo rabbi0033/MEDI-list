@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -26,7 +26,18 @@ import { SettingsView } from './components/SettingsView';
 import { AddTransactionModal } from './components/AddTransactionModal';
 import { TransactionDetailModal } from './components/TransactionDetailModal';
 import { BrandLogo, PhoneFrame } from './components/PhoneFrame';
-import type { EnrichedTransaction, NavTab } from './types/ledger';
+import {
+  hideAndroidSplash,
+  registerAndroidBackHandler,
+  syncAndroidStatusBar,
+} from './lib/androidBridge';
+import type { EnrichedTransaction, NavTab, PaymentStatus } from './types/ledger';
+
+export interface TransactionFilterPreset {
+  key: number;
+  search?: string;
+  paymentStatus?: PaymentStatus;
+}
 
 function AppShell() {
   const {
@@ -56,7 +67,62 @@ function AppShell() {
   );
   const [detailTransactionId, setDetailTransactionId] = useState<string | null>(null);
   const [openAddPharmacySignal, setOpenAddPharmacySignal] = useState(0);
+  const [txFilterPreset, setTxFilterPreset] = useState<TransactionFilterPreset | null>(null);
   const scrollContainerRef = useRef<HTMLElement | null>(null);
+
+  // Hide native Android splash screen once auth state resolves
+  useEffect(() => {
+    if (authReady) {
+      void hideAndroidSplash();
+    }
+  }, [authReady]);
+
+  // Keep Android system status bar matched to active Light/Dark theme
+  useEffect(() => {
+    const syncBar = () => {
+      const isDarkNow =
+        theme === 'dark' ||
+        (theme === 'system' &&
+          typeof window !== 'undefined' &&
+          window.matchMedia('(prefers-color-scheme: dark)').matches);
+      void syncAndroidStatusBar(isDarkNow);
+    };
+    syncBar();
+    if (theme === 'system' && typeof window !== 'undefined') {
+      const mq = window.matchMedia('(prefers-color-scheme: dark)');
+      mq.addEventListener('change', syncBar);
+      return () => mq.removeEventListener('change', syncBar);
+    }
+    return undefined;
+  }, [theme]);
+
+  // Handle Android hardware/gesture back button cleanly
+  useEffect(() => {
+    let cleanup = () => {};
+    void registerAndroidBackHandler(() => {
+      if (detailTransactionId) {
+        setDetailTransactionId(null);
+        return true;
+      }
+      if (addTxModalOpen) {
+        setAddTxModalOpen(false);
+        return true;
+      }
+      if (selectedPharmacyId) {
+        setSelectedPharmacyId(null);
+        return true;
+      }
+      if (activeTab !== 'dashboard') {
+        setActiveTab('dashboard');
+        scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'auto' });
+        return true;
+      }
+      return false;
+    }).then((fn) => {
+      cleanup = fn;
+    });
+    return () => cleanup();
+  }, [detailTransactionId, addTxModalOpen, selectedPharmacyId, activeTab]);
 
   if (!authReady) {
     return (
@@ -119,6 +185,20 @@ function AppShell() {
     setDetailTransactionId(tx.id);
   };
 
+  const handleOpenUnpricedTransactions = () => {
+    setSelectedPharmacyId(null);
+    setTxFilterPreset({ key: Date.now(), paymentStatus: 'no_amount', search: '' });
+    setActiveTab('transactions');
+    scrollToTop();
+  };
+
+  const handleOpenMedicineTransactions = (medicineName: string) => {
+    setSelectedPharmacyId(null);
+    setTxFilterPreset({ key: Date.now(), search: medicineName, paymentStatus: undefined });
+    setActiveTab('transactions');
+    scrollToTop();
+  };
+
   const selectedPharmacy =
     activeTab === 'pharmacies' && selectedPharmacyId
       ? pharmacies.find((p) => p.id === selectedPharmacyId) ?? null
@@ -148,7 +228,7 @@ function AppShell() {
                   scrollToTop();
                 }}
                 aria-label={t.pharmacies.backToList}
-                className="min-w-[38px] min-h-[38px] -ml-1.5 flex items-center justify-center rounded-xl text-[#0F172A] dark:text-[#F8FAFC] active:bg-[#F1F5F9] dark:active:bg-[#222833] active:scale-95 transition-all shrink-0 cursor-pointer"
+                className="min-w-[44px] min-h-[44px] -ml-2 flex items-center justify-center rounded-xl text-[#0F172A] dark:text-[#F8FAFC] active:bg-[#F1F5F9] dark:active:bg-[#222833] active:scale-95 transition-all shrink-0 cursor-pointer"
               >
                 <ArrowLeft className="w-5 h-5" />
               </button>
@@ -174,7 +254,7 @@ function AppShell() {
                 void setTheme(currentlyDark ? 'light' : 'dark');
               }}
               aria-label="Toggle theme"
-              className="min-w-[36px] min-h-[36px] rounded-xl border border-[#E2E8F0] dark:border-[#232934] bg-[#F8FAFC] dark:bg-[#0B0E11] text-[#475569] dark:text-[#94A3B8] hover:text-[#0F172A] dark:hover:text-white flex items-center justify-center active:scale-95 transition-all cursor-pointer"
+              className="min-w-[44px] min-h-[44px] rounded-xl border border-[#E2E8F0] dark:border-[#232934] bg-[#F8FAFC] dark:bg-[#0B0E11] text-[#475569] dark:text-[#94A3B8] hover:text-[#0F172A] dark:hover:text-white flex items-center justify-center active:scale-95 transition-all cursor-pointer"
             >
               {theme === 'dark' ||
               (theme === 'system' &&
@@ -189,7 +269,7 @@ function AppShell() {
               type="button"
               onClick={() => void setLanguage(language === 'en' ? 'bn' : 'en')}
               aria-label="Switch language"
-              className="min-h-[36px] px-2.5 py-1 rounded-xl border border-[#E2E8F0] dark:border-[#232934] bg-[#F8FAFC] dark:bg-[#0B0E11] text-xs font-semibold text-[#0F766E] dark:text-[#2DD4BF] inline-flex items-center gap-1 whitespace-nowrap shrink-0 active:scale-95 transition-all cursor-pointer"
+              className="min-h-[44px] px-3 py-1 rounded-xl border border-[#E2E8F0] dark:border-[#232934] bg-[#F8FAFC] dark:bg-[#0B0E11] text-xs font-semibold text-[#0F766E] dark:text-[#2DD4BF] inline-flex items-center gap-1 whitespace-nowrap shrink-0 active:scale-95 transition-all cursor-pointer"
             >
               <Languages className="w-3.5 h-3.5" />
               <span>{language === 'en' ? 'বাংলা' : 'EN'}</span>
@@ -254,6 +334,7 @@ function AppShell() {
                 onSelectPharmacy={handleSelectPharmacyFromDashboard}
                 onSelectTransaction={handleSelectTransaction}
                 onNavigateTab={(tab) => handleTabChange(tab)}
+                onOpenUnpricedTransactions={handleOpenUnpricedTransactions}
               />
             )}
             {activeTab === 'pharmacies' && (
@@ -268,11 +349,14 @@ function AppShell() {
                 openAddPharmacySignal={openAddPharmacySignal}
               />
             )}
-            {activeTab === 'medicines' && <MedicinesView />}
+            {activeTab === 'medicines' && (
+              <MedicinesView onSelectMedicine={handleOpenMedicineTransactions} />
+            )}
             {activeTab === 'transactions' && (
               <TransactionsView
                 onOpenAddTransaction={() => handleOpenAddTransaction()}
                 onSelectTransaction={handleSelectTransaction}
+                filterPreset={txFilterPreset}
               />
             )}
             {activeTab === 'settings' && <SettingsView />}
@@ -287,7 +371,7 @@ function AppShell() {
             type="button"
             onClick={() => handleOpenAddTransaction(selectedPharmacyId ?? undefined)}
             aria-label={t.nav.addTransaction}
-            className="pointer-events-auto h-12 px-4 rounded-2xl bg-[#0F766E] hover:bg-[#115E59] active:scale-95 text-white shadow-lg shadow-[#0F766E]/30 inline-flex items-center gap-1.5 text-[13px] font-semibold transition-all cursor-pointer"
+            className="pointer-events-auto animate-fab-enter h-12 px-4 rounded-2xl bg-[#0F766E] hover:bg-[#115E59] active:scale-[0.94] text-white shadow-lg shadow-[#0F766E]/30 inline-flex items-center gap-1.5 text-[13px] font-semibold transition-all duration-150 cursor-pointer"
           >
             <Plus className="w-[18px] h-[18px] shrink-0" strokeWidth={2.5} />
             <span>{t.nav.quickAdd}</span>
@@ -310,17 +394,17 @@ function AppShell() {
                 type="button"
                 onClick={() => handleTabChange(item.id)}
                 aria-current={isActive ? 'page' : undefined}
-                className={`flex flex-col items-center justify-center gap-0.5 min-h-[44px] active:scale-95 transition-all cursor-pointer ${
+                className={`flex flex-col items-center justify-center gap-0.5 min-h-[44px] active:scale-95 transition-all duration-150 cursor-pointer ${
                   isActive
                     ? 'text-[#0F766E] dark:text-[#2DD4BF]'
                     : 'text-[#64748B] dark:text-[#8A94A6]'
                 }`}
               >
                 <span
-                  className={`w-11 h-7 rounded-xl flex items-center justify-center transition-colors duration-200 ${
+                  className={`w-11 h-7 rounded-xl flex items-center justify-center transition-all duration-200 ${
                     isActive
-                      ? 'bg-[#0F766E]/12 dark:bg-[#2DD4BF]/15'
-                      : 'bg-transparent'
+                      ? 'bg-[#0F766E]/12 dark:bg-[#2DD4BF]/15 scale-105'
+                      : 'bg-transparent scale-100'
                   }`}
                 >
                   <Icon className="w-[19px] h-[19px]" strokeWidth={isActive ? 2.3 : 1.85} />
@@ -343,7 +427,6 @@ function AppShell() {
         open={addTxModalOpen}
         onClose={() => setAddTxModalOpen(false)}
         defaultPharmacyId={addTxDefaultPharmacyId}
-        onRequestCreatePharmacy={handleOpenAddPharmacy}
       />
 
       <TransactionDetailModal
@@ -354,9 +437,10 @@ function AppShell() {
       {/* Mobile Toast Notification (scoped inside phone viewport) */}
       {toast && (
         <div
+          key={toast.id}
           role="status"
           aria-live="polite"
-          className="absolute top-[60px] left-3.5 right-3.5 z-50 bg-[#0F172A] dark:bg-[#F8FAFC] text-white dark:text-[#0F172A] px-3.5 py-2.5 rounded-2xl shadow-xl flex items-center justify-between gap-2.5 text-xs font-medium animate-modal-enter"
+          className="absolute top-[60px] left-3.5 right-3.5 z-50 bg-[#0F172A] dark:bg-[#F8FAFC] text-white dark:text-[#0F172A] px-3.5 py-2.5 rounded-2xl shadow-xl flex items-center justify-between gap-2.5 text-xs font-medium animate-toast-enter"
         >
           <div className="flex items-center gap-2 min-w-0">
             {toast.tone === 'error' ? (

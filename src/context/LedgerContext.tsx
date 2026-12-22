@@ -1,7 +1,9 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  getRedirectResult,
   onAuthStateChanged,
   signInWithPopup,
+  signInWithRedirect,
   signOut as firebaseSignOut,
   type User,
 } from 'firebase/auth';
@@ -334,10 +336,16 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  // Startup Firestore connectivity check & Auth subscription
+  // Startup Firestore connectivity check, redirect auth resolution & Auth subscription
   useEffect(() => {
     if (isFirebaseConfigured) {
       void testFirestoreConnection();
+      void getRedirectResult(auth).catch((error) => {
+        const code = (error as { code?: string })?.code ?? '';
+        if (code && code !== 'auth/no-auth-event') {
+          setAuthError(t.auth.authFailed);
+        }
+      });
     }
     const unsub = onAuthStateChanged(auth, (firebaseUser) => {
       setUser(firebaseUser);
@@ -347,7 +355,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
       }
     });
     return unsub;
-  }, []);
+  }, [t.auth.authFailed]);
 
   // Data loading: either isolated Sample Preview OR real Firestore live listeners
   useEffect(() => {
@@ -452,19 +460,35 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
     return 'synced';
   }, [isSampleMode, dataError, isOnline, pendingFlags]);
 
+  // Keep pharmacy category labels dynamically aligned with the active category catalog
+  const syncedPharmacies = useMemo(() => {
+    const categoryMap = new Map(categories.map((c) => [c.id, c.name]));
+    return pharmacies.map((ph) => {
+      if (!ph.categoryId) return ph;
+      const liveCatName = categoryMap.get(ph.categoryId);
+      if (liveCatName === undefined) {
+        return { ...ph, categoryId: '', categoryName: '' };
+      }
+      if (liveCatName !== ph.categoryName) {
+        return { ...ph, categoryName: liveCatName };
+      }
+      return ph;
+    });
+  }, [categories, pharmacies]);
+
   // Derived Accounting Calculations
   const enrichedTransactions = useMemo(() => {
-    const pharmacyNameMap = new Map(pharmacies.map((p) => [p.id, p.name]));
+    const pharmacyNameMap = new Map(syncedPharmacies.map((p) => [p.id, p.name]));
     const syncedNameTxs = rawTransactions.map((tx) => ({
       ...tx,
       pharmacyName: pharmacyNameMap.get(tx.pharmacyId) ?? tx.pharmacyName,
     }));
     return enrichTransactions(syncedNameTxs, payments, auditLogs);
-  }, [pharmacies, rawTransactions, payments, auditLogs]);
+  }, [syncedPharmacies, rawTransactions, payments, auditLogs]);
 
   const { pharmacySummaries, globalSummary } = useMemo(
-    () => calculateAllPharmacySummaries(pharmacies, enrichedTransactions),
-    [pharmacies, enrichedTransactions],
+    () => calculateAllPharmacySummaries(syncedPharmacies, enrichedTransactions),
+    [syncedPharmacies, enrichedTransactions],
   );
 
   // Auth Actions
@@ -476,7 +500,17 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
       setIsSampleMode(false);
     } catch (error) {
       const code = (error as { code?: string })?.code ?? '';
-      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+      if (
+        code === 'auth/popup-blocked' ||
+        code === 'auth/operation-not-supported-in-this-environment'
+      ) {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch {
+          setAuthError(t.auth.authFailed);
+        }
+      } else if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
         setAuthError(t.auth.popupClosed);
       } else {
         setAuthError(t.auth.authFailed);
@@ -584,6 +618,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
       if (findDuplicateCategory(categories, cleanName, id)) {
         throw new Error(t.validation.categoryDuplicate);
       }
+      const affectedIds = pharmacies.filter((p) => p.categoryId === id).map((p) => p.id);
       if (isSampleMode) {
         const now = new Date().toISOString();
         setCategories((prev) =>
@@ -600,13 +635,14 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         );
         return;
       }
-      await updateCategoryDoc(id, cleanName);
+      await updateCategoryDoc(id, cleanName, affectedIds);
     },
-    [categories, isSampleMode, t.validation.categoryDuplicate, t.validation.categoryNameRequired],
+    [categories, isSampleMode, pharmacies, t.validation.categoryDuplicate, t.validation.categoryNameRequired],
   );
 
   const removeCategory = useCallback(
     async (id: string): Promise<void> => {
+      const affectedIds = pharmacies.filter((p) => p.categoryId === id).map((p) => p.id);
       if (isSampleMode) {
         setCategories((prev) => prev.filter((c) => c.id !== id));
         setPharmacies((prev) =>
@@ -616,9 +652,9 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         );
         return;
       }
-      await deleteCategoryDoc(id);
+      await deleteCategoryDoc(id, affectedIds);
     },
-    [isSampleMode],
+    [isSampleMode, pharmacies],
   );
 
   // Pharmacy CRUD
@@ -718,21 +754,6 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
     [isSampleMode, rawTransactions, t.validation.pharmacyHasTransactions],
   );
 
-  const removePharmacy = useCallback(
-    async (id: string): Promise<void> => {
-      const hasLinkedTransactions = rawTransactions.some((tx) => tx.pharmacyId === id);
-      if (hasLinkedTransactions) {
-        throw new Error(t.validation.pharmacyHasTransactions);
-      }
-      if (isSampleMode) {
-        setPharmacies((prev) => prev.filter((p) => p.id !== id));
-        return;
-      }
-      await deletePharmacyDoc(id);
-    },
-    [isSampleMode, rawTransactions, t.validation.pharmacyHasTransactions],
-  );
-
   // Medicine CRUD
   const addMedicine = useCallback(
     async (name: string): Promise<string> => {
@@ -785,17 +806,6 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
       await updateMedicineDoc(id, cleanName);
     },
     [isSampleMode, medicines, t.medicines.duplicateError, t.validation.medicineRequired],
-  );
-
-  const removeMedicine = useCallback(
-    async (id: string): Promise<void> => {
-      if (isSampleMode) {
-        setMedicines((prev) => prev.filter((m) => m.id !== id));
-        return;
-      }
-      await deleteMedicineDoc(id);
-    },
-    [isSampleMode],
   );
 
   const removeMedicine = useCallback(
@@ -910,6 +920,9 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
       reason: string,
     ): Promise<void> => {
       const nextTotal = updates.totalAmount === null ? null : roundMoney(updates.totalAmount);
+      if (nextTotal === null && tx.paidAmount > 0) {
+        throw new Error(t.validation.cannotClearPaidAmount);
+      }
       if (nextTotal !== null && nextTotal < tx.paidAmount) {
         throw new Error(t.validation.adjustmentBelowPaid);
       }
@@ -1020,7 +1033,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         },
       );
     },
-    [isSampleMode, medicines, t.validation.adjustmentBelowPaid, user],
+    [isSampleMode, medicines, t.validation.adjustmentBelowPaid, t.validation.cannotClearPaidAmount, user],
   );
 
   // Correction Entry (explicit signed adjustment to monetary amount)
@@ -1030,8 +1043,12 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
       adjustmentDelta: number,
       reason: string,
     ): Promise<void> => {
+      const cleanDelta = roundMoney(adjustmentDelta);
+      if (!Number.isFinite(cleanDelta) || cleanDelta === 0) {
+        throw new Error(t.validation.adjustmentInvalid);
+      }
       const base = tx.totalAmount ?? 0;
-      const nextTotal = roundMoney(base + adjustmentDelta);
+      const nextTotal = roundMoney(base + cleanDelta);
       if (nextTotal < 0 || nextTotal < tx.paidAmount) {
         throw new Error(t.validation.adjustmentBelowPaid);
       }
@@ -1089,7 +1106,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         },
       );
     },
-    [isSampleMode, t.validation.adjustmentBelowPaid, user],
+    [isSampleMode, t.validation.adjustmentBelowPaid, t.validation.adjustmentInvalid, user],
   );
 
   // Record Payment
@@ -1325,7 +1342,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
     syncStatus,
     dataError,
     categories,
-    pharmacies,
+    pharmacies: syncedPharmacies,
     medicines,
     transactions: enrichedTransactions,
     rawTransactions,

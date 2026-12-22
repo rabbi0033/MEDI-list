@@ -256,6 +256,10 @@ export function filterTransactions(
   filters: TransactionFilters,
 ): EnrichedTransaction[] {
   const queryText = filters.search.trim().toLowerCase();
+  const hasInvertedDates =
+    Boolean(filters.dateFrom && filters.dateTo) && filters.dateFrom > filters.dateTo;
+  const effectiveFrom = hasInvertedDates ? filters.dateTo : filters.dateFrom;
+  const effectiveTo = hasInvertedDates ? filters.dateFrom : filters.dateTo;
 
   return transactions.filter((tx) => {
     if (filters.pharmacyId && filters.pharmacyId !== 'all' && tx.pharmacyId !== filters.pharmacyId) {
@@ -267,10 +271,10 @@ export function filterTransactions(
     if (filters.paymentStatus !== 'all' && tx.paymentStatus !== filters.paymentStatus) {
       return false;
     }
-    if (filters.dateFrom && tx.transactionDate < filters.dateFrom) {
+    if (effectiveFrom && tx.transactionDate < effectiveFrom) {
       return false;
     }
-    if (filters.dateTo && tx.transactionDate > filters.dateTo) {
+    if (effectiveTo && tx.transactionDate > effectiveTo) {
       return false;
     }
     if (queryText) {

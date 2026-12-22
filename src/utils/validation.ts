@@ -22,6 +22,13 @@ export function sanitizeText(input: string, maxLength: number): string {
 }
 
 /**
+ * Strips unexpected characters from a phone number before rendering in a tel: href.
+ */
+export function sanitizePhoneHref(phone: string): string {
+  return phone.replace(/[^0-9+*#-]/g, '');
+}
+
+/**
  * Generates a Firestore-rule-compliant document ID matching ^[a-zA-Z0-9_\-]+$.
  */
 export function generateStableId(prefix: string): string {
@@ -213,7 +220,32 @@ export function validateBackupJson(rawText: string): BackupValidationResult {
 
   const payload = obj as unknown as BackupPayload;
 
-  // Validate pharmacy & transaction record integrity
+  // Validate categories, medicines, pharmacies, transactions, payments, auditLogs, and referential integrity
+  for (const cat of payload.categories) {
+    if (
+      !cat ||
+      typeof cat.id !== 'string' ||
+      !SCHEMA_LIMITS.ID_PATTERN.test(cat.id) ||
+      typeof cat.name !== 'string' ||
+      cat.name.trim().length === 0
+    ) {
+      return { valid: false, errorKey: 'backup.corruptCategory' };
+    }
+  }
+
+  for (const med of payload.medicines) {
+    if (
+      !med ||
+      typeof med.id !== 'string' ||
+      !SCHEMA_LIMITS.ID_PATTERN.test(med.id) ||
+      typeof med.name !== 'string' ||
+      med.name.trim().length === 0
+    ) {
+      return { valid: false, errorKey: 'backup.corruptMedicine' };
+    }
+  }
+
+  const pharmacyIds = new Set<string>();
   for (const ph of payload.pharmacies) {
     if (
       !ph ||
@@ -224,24 +256,35 @@ export function validateBackupJson(rawText: string): BackupValidationResult {
     ) {
       return { valid: false, errorKey: 'backup.corruptPharmacy' };
     }
+    pharmacyIds.add(ph.id);
   }
 
+  const transactionIds = new Set<string>();
   for (const tx of payload.transactions) {
     if (
       !tx ||
       typeof tx.id !== 'string' ||
       !SCHEMA_LIMITS.ID_PATTERN.test(tx.id) ||
       typeof tx.pharmacyId !== 'string' ||
+      !SCHEMA_LIMITS.ID_PATTERN.test(tx.pharmacyId) ||
       (tx.type !== 'received' && tx.type !== 'given') ||
       typeof tx.medicineName !== 'string' ||
+      tx.medicineName.trim().length === 0 ||
       typeof tx.quantity !== 'number' ||
+      !Number.isFinite(tx.quantity) ||
       tx.quantity <= 0 ||
       !isValidDateString(tx.transactionDate) ||
       (tx.totalAmount !== null &&
-        (typeof tx.totalAmount !== 'number' || tx.totalAmount < 0))
+        (typeof tx.totalAmount !== 'number' ||
+          !Number.isFinite(tx.totalAmount) ||
+          tx.totalAmount < 0))
     ) {
       return { valid: false, errorKey: 'backup.corruptTransaction' };
     }
+    if (!pharmacyIds.has(tx.pharmacyId)) {
+      return { valid: false, errorKey: 'backup.brokenReference' };
+    }
+    transactionIds.add(tx.id);
   }
 
   for (const pay of payload.payments) {
@@ -250,11 +293,38 @@ export function validateBackupJson(rawText: string): BackupValidationResult {
       typeof pay.id !== 'string' ||
       !SCHEMA_LIMITS.ID_PATTERN.test(pay.id) ||
       typeof pay.transactionId !== 'string' ||
+      !SCHEMA_LIMITS.ID_PATTERN.test(pay.transactionId) ||
+      typeof pay.pharmacyId !== 'string' ||
+      !SCHEMA_LIMITS.ID_PATTERN.test(pay.pharmacyId) ||
+      (pay.transactionType !== 'received' && pay.transactionType !== 'given') ||
       typeof pay.amount !== 'number' ||
+      !Number.isFinite(pay.amount) ||
       pay.amount <= 0 ||
       !isValidDateString(pay.paymentDate)
     ) {
       return { valid: false, errorKey: 'backup.corruptPayment' };
+    }
+    if (!transactionIds.has(pay.transactionId) || !pharmacyIds.has(pay.pharmacyId)) {
+      return { valid: false, errorKey: 'backup.brokenReference' };
+    }
+  }
+
+  const validAuditActions = new Set(['edit', 'amount_added', 'correction_entry', 'payment_edited']);
+  for (const log of payload.auditLogs) {
+    if (
+      !log ||
+      typeof log.id !== 'string' ||
+      !SCHEMA_LIMITS.ID_PATTERN.test(log.id) ||
+      (log.entityType !== 'transaction' && log.entityType !== 'payment') ||
+      typeof log.entityId !== 'string' ||
+      !SCHEMA_LIMITS.ID_PATTERN.test(log.entityId) ||
+      typeof log.transactionId !== 'string' ||
+      !SCHEMA_LIMITS.ID_PATTERN.test(log.transactionId) ||
+      typeof log.pharmacyId !== 'string' ||
+      !SCHEMA_LIMITS.ID_PATTERN.test(log.pharmacyId) ||
+      !validAuditActions.has(log.action)
+    ) {
+      return { valid: false, errorKey: 'backup.corruptAuditLog' };
     }
   }
 
@@ -273,11 +343,15 @@ export function validateBackupJson(rawText: string): BackupValidationResult {
 }
 
 /**
- * Escapes a value cleanly for RFC-4180 CSV export.
+ * Escapes a value cleanly for RFC-4180 CSV export and neutralizes spreadsheet
+ * formula prefixes (=, +, -, @, tab, CR) on text cells without altering numbers.
  */
 export function escapeCsvCell(value: string | number | null | undefined): string {
   if (value === null || value === undefined) return '';
-  const str = String(value);
+  let str = String(value);
+  if (typeof value === 'string' && /^[=+\-@\t\r]/.test(str)) {
+    str = `'${str}`;
+  }
   if (/[",\r\n]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }

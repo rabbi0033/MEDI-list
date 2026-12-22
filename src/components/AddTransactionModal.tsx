@@ -10,7 +10,8 @@ import {
   X,
 } from 'lucide-react';
 import { useLedger } from '../context/LedgerContext';
-import { getValidationMessage } from '../i18n/translations';
+import { useTwoTapConfirm } from '../hooks/useTwoTapConfirm';
+import { formatQuantity, getValidationMessage } from '../i18n/translations';
 import type { TransactionType } from '../types/ledger';
 import {
   findDuplicateMedicine,
@@ -24,7 +25,6 @@ interface AddTransactionModalProps {
   open: boolean;
   onClose: () => void;
   defaultPharmacyId?: string;
-  onRequestCreatePharmacy: () => void;
 }
 
 const QUICK_UNITS = ['packets', 'boxes', 'strips', 'pcs'];
@@ -82,6 +82,45 @@ export function AddTransactionModal({
   const [submitting, setSubmitting] = useState(false);
 
   const prevOpenRef = useRef(false);
+  const pharmacyPickerRef = useRef<HTMLDivElement | null>(null);
+  const medicinePickerRef = useRef<HTMLDivElement | null>(null);
+  const pharmacyDeleteConfirm = useTwoTapConfirm();
+  const medicineDeleteConfirm = useTwoTapConfirm();
+
+  // Close open search dropdowns cleanly when tapping outside their containers
+  useEffect(() => {
+    if (!open) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (
+        showPharmacyList &&
+        pharmacyPickerRef.current &&
+        !pharmacyPickerRef.current.contains(target)
+      ) {
+        setShowPharmacyList(false);
+        setPharmacyDeleteMode(false);
+        pharmacyDeleteConfirm.disarm();
+      }
+      if (
+        showMedicineSuggestions &&
+        medicinePickerRef.current &&
+        !medicinePickerRef.current.contains(target)
+      ) {
+        setShowMedicineSuggestions(false);
+        setMedicineDeleteMode(false);
+        medicineDeleteConfirm.disarm();
+      }
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    return () => document.removeEventListener('pointerdown', handlePointerDown);
+  }, [
+    open,
+    showPharmacyList,
+    showMedicineSuggestions,
+    pharmacyDeleteConfirm,
+    medicineDeleteConfirm,
+  ]);
 
   useEffect(() => {
     const justOpened = open && !prevOpenRef.current;
@@ -95,6 +134,7 @@ export function AddTransactionModal({
     setPharmacyQuery(preselected?.name ?? '');
     setShowPharmacyList(false);
     setPharmacyDeleteMode(false);
+    pharmacyDeleteConfirm.disarm();
     setQuickAddPharmacyOpen(false);
     setQuickPhName('');
     setQuickPhCategoryId('');
@@ -104,6 +144,7 @@ export function AddTransactionModal({
     setMedicineName('');
     setShowMedicineSuggestions(false);
     setMedicineDeleteMode(false);
+    medicineDeleteConfirm.disarm();
     setQuickAddMedicineOpen(false);
     setQuickMedName('');
 
@@ -114,7 +155,7 @@ export function AddTransactionModal({
     setNotes('');
     setError(null);
     setSubmitting(false);
-  }, [open, defaultPharmacyId, pharmacies]);
+  }, [open, defaultPharmacyId, pharmacies, pharmacyDeleteConfirm, medicineDeleteConfirm]);
 
   const txCountByPharmacy = useMemo(() => {
     const counts = new Map<string, number>();
@@ -186,8 +227,13 @@ export function AddTransactionModal({
     }
   };
 
-  const handleDeletePharmacyInline = async (id: string, name: string) => {
+  const handleDeletePharmacyInline = async (id: string, name: string, isProtected: boolean) => {
     setError(null);
+    if (isProtected) {
+      showToast(t.validation.pharmacyHasTransactions, 'error');
+      return;
+    }
+    if (!pharmacyDeleteConfirm.tap(id)) return;
     try {
       await removePharmacy(id);
       if (pharmacyId === id) {
@@ -250,6 +296,7 @@ export function AddTransactionModal({
 
   const handleDeleteMedicineInline = async (id: string, name: string) => {
     setError(null);
+    if (!medicineDeleteConfirm.tap(id)) return;
     try {
       await removeMedicine(id);
       if (medicineName.trim().toLowerCase() === name.trim().toLowerCase()) {
@@ -266,8 +313,11 @@ export function AddTransactionModal({
     if (submitting) return;
     setError(null);
 
+    const resolvedPharmacyId =
+      pharmacyId || findDuplicatePharmacy(pharmacies, pharmacyQuery)?.id || '';
+
     const validated = validateTransactionInput({
-      pharmacyId,
+      pharmacyId: resolvedPharmacyId,
       type,
       medicineName,
       quantityRaw,
@@ -297,8 +347,6 @@ export function AddTransactionModal({
     }
   };
 
-  const selectedPharmacy = pharmacies.find((p) => p.id === pharmacyId);
-
   return (
     <Modal open={open} onClose={onClose} title={t.transactions.addTitle}>
       <form onSubmit={handleSubmit} className="space-y-4">
@@ -318,7 +366,7 @@ export function AddTransactionModal({
           </p>
 
           {/* Searchable Pharmacy Selector with Inline Add + Grocery Delete Mode */}
-          <div className="space-y-2 relative">
+          <div ref={pharmacyPickerRef} className="space-y-2 relative">
             <label
               htmlFor="tx-pharmacy-search"
               className="block text-xs font-medium text-[#334155] dark:text-[#CBD5E1]"
@@ -339,12 +387,13 @@ export function AddTransactionModal({
                     setQuickAddPharmacyOpen(false);
                   }}
                   onChange={(e) => {
-                    setPharmacyQuery(e.target.value);
+                    const nextVal = e.target.value;
+                    setPharmacyQuery(nextVal);
                     setShowPharmacyList(true);
                     setPharmacyDeleteMode(false);
-                    if (selectedPharmacy && e.target.value !== selectedPharmacy.name) {
-                      setPharmacyId('');
-                    }
+                    pharmacyDeleteConfirm.disarm();
+                    const exactMatch = findDuplicatePharmacy(pharmacies, nextVal);
+                    setPharmacyId(exactMatch ? exactMatch.id : '');
                   }}
                   placeholder={t.transactions.pharmacySearchPlaceholder}
                   className="w-full min-h-[44px] pl-9 pr-2.5 py-2 rounded-xl border border-[#E2E8F0] dark:border-[#252C38] bg-white dark:bg-[#0B0E11] text-sm text-[#0F172A] dark:text-[#F8FAFC] placeholder:text-[#94A3B8] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/30 focus:border-[#0F766E]"
@@ -420,6 +469,13 @@ export function AddTransactionModal({
                   maxLength={120}
                   value={quickPhName}
                   onChange={(e) => setQuickPhName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      if (quickPhName.trim()) void handleSaveQuickPharmacy();
+                    }
+                  }}
                   placeholder={t.pharmacies.namePlaceholder}
                   aria-label={t.pharmacies.nameLabel}
                   className="w-full min-h-[40px] px-3 py-1.5 rounded-xl border border-[#CBD5E1] dark:border-[#2B3442] bg-white dark:bg-[#0B0E11] text-sm text-[#0F172A] dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/30 focus:border-[#0F766E]"
@@ -445,6 +501,13 @@ export function AddTransactionModal({
                     maxLength={40}
                     value={quickPhPhone}
                     onChange={(e) => setQuickPhPhone(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        if (quickPhName.trim()) void handleSaveQuickPharmacy();
+                      }
+                    }}
                     placeholder={t.pharmacies.phonePlaceholder}
                     aria-label={t.pharmacies.phoneLabel}
                     className="w-full min-h-[40px] px-2.5 py-1.5 rounded-xl border border-[#CBD5E1] dark:border-[#2B3442] bg-white dark:bg-[#0B0E11] text-xs text-[#0F172A] dark:text-[#F8FAFC] focus:outline-none focus:border-[#0F766E]"
@@ -514,10 +577,11 @@ export function AddTransactionModal({
 
                       if (pharmacyDeleteMode) {
                         const isProtected = txCount > 0;
+                        const isArmed = pharmacyDeleteConfirm.armedId === ph.id;
                         return (
                           <div
                             key={ph.id}
-                            className="px-3 py-2.5 flex items-center justify-between gap-2"
+                            className="px-3 py-2 flex items-center justify-between gap-2"
                           >
                             <div className="min-w-0">
                               <span className="text-sm font-semibold text-[#0F172A] dark:text-[#F8FAFC] block truncate">
@@ -525,22 +589,26 @@ export function AddTransactionModal({
                               </span>
                               <span className="text-[11px] text-[#64748B] dark:text-[#94A3B8] block truncate">
                                 {isProtected
-                                  ? `${txCount} ${t.pharmacies.transactionsCount} · ${t.pharmacies.deleteProtectedHint}`
+                                  ? `${formatQuantity(txCount, language)} ${t.pharmacies.transactionsCount} · ${t.pharmacies.deleteProtectedHint}`
                                   : ph.categoryName || t.pharmacies.uncategorized}
                               </span>
                             </div>
                             <button
                               type="button"
-                              onClick={() => void handleDeletePharmacyInline(ph.id, ph.name)}
+                              onClick={() => void handleDeletePharmacyInline(ph.id, ph.name, isProtected)}
                               aria-label={`${t.pharmacies.deletePharmacy} ${ph.name}`}
-                              className={`min-w-[34px] min-h-[34px] px-2.5 rounded-lg inline-flex items-center justify-center gap-1 text-xs font-semibold shrink-0 active:scale-95 transition-all cursor-pointer ${
+                              className={`min-w-[44px] min-h-[44px] px-2.5 rounded-xl inline-flex items-center justify-center gap-1 text-xs font-semibold shrink-0 active:scale-95 transition-all cursor-pointer ${
                                 isProtected
                                   ? 'bg-[#F1F5F9] dark:bg-[#1C222D] text-[#94A3B8]'
-                                  : 'bg-[#DC2626]/10 dark:bg-[#DC2626]/15 text-[#DC2626] dark:text-[#FB7185] hover:bg-[#DC2626] hover:text-white'
+                                  : isArmed
+                                    ? 'bg-[#DC2626] text-white shadow-xs'
+                                    : 'bg-[#DC2626]/10 dark:bg-[#DC2626]/15 text-[#DC2626] dark:text-[#FB7185] hover:bg-[#DC2626] hover:text-white'
                               }`}
                             >
                               {isProtected ? (
                                 <Lock className="w-3.5 h-3.5" />
+                              ) : isArmed ? (
+                                <span>{t.common.confirmDeleteShort}</span>
                               ) : (
                                 <Trash2 className="w-3.5 h-3.5" />
                               )}
@@ -665,7 +733,7 @@ export function AddTransactionModal({
           </p>
 
           {/* Searchable Medicine Selector with Inline Add + Grocery Delete Mode */}
-          <div className="space-y-2 relative">
+          <div ref={medicinePickerRef} className="space-y-2 relative">
             <label
               htmlFor="tx-medicine-input"
               className="block text-xs font-medium text-[#334155] dark:text-[#CBD5E1]"
@@ -691,6 +759,7 @@ export function AddTransactionModal({
                     setMedicineName(e.target.value);
                     setShowMedicineSuggestions(true);
                     setMedicineDeleteMode(false);
+                    medicineDeleteConfirm.disarm();
                   }}
                   placeholder={t.transactions.medicinePlaceholder}
                   className="w-full min-h-[44px] pl-9 pr-2.5 py-2 rounded-xl border border-[#E2E8F0] dark:border-[#252C38] bg-white dark:bg-[#0B0E11] text-sm text-[#0F172A] dark:text-[#F8FAFC] placeholder:text-[#94A3B8] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/30 focus:border-[#0F766E]"
@@ -716,6 +785,7 @@ export function AddTransactionModal({
                 type="button"
                 onClick={() => {
                   setQuickAddMedicineOpen(false);
+                  medicineDeleteConfirm.disarm();
                   setMedicineDeleteMode((prev) => {
                     const next = !prev;
                     setShowMedicineSuggestions(next);
@@ -767,6 +837,13 @@ export function AddTransactionModal({
                     maxLength={140}
                     value={quickMedName}
                     onChange={(e) => setQuickMedName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        if (quickMedName.trim()) void handleSaveQuickMedicine();
+                      }
+                    }}
                     placeholder={t.medicines.namePlaceholder}
                     aria-label={t.medicines.nameLabel}
                     className="flex-1 min-w-0 min-h-[40px] px-3 py-1.5 rounded-xl border border-[#CBD5E1] dark:border-[#2B3442] bg-white dark:bg-[#0B0E11] text-sm text-[#0F172A] dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/30 focus:border-[#0F766E]"
@@ -831,10 +908,11 @@ export function AddTransactionModal({
                         medicineName.trim().toLowerCase() === med.normalizedName;
 
                       if (medicineDeleteMode) {
+                        const isArmed = medicineDeleteConfirm.armedId === med.id;
                         return (
                           <div
                             key={med.id}
-                            className="px-3 py-2.5 flex items-center justify-between gap-2"
+                            className="px-3 py-2 flex items-center justify-between gap-2"
                           >
                             <span className="text-sm font-medium text-[#0F172A] dark:text-[#F8FAFC] truncate">
                               {med.name}
@@ -843,9 +921,17 @@ export function AddTransactionModal({
                               type="button"
                               onClick={() => void handleDeleteMedicineInline(med.id, med.name)}
                               aria-label={`${t.medicines.deleteMedicine} ${med.name}`}
-                              className="min-w-[34px] min-h-[34px] px-2.5 rounded-lg bg-[#DC2626]/10 dark:bg-[#DC2626]/15 text-[#DC2626] dark:text-[#FB7185] hover:bg-[#DC2626] hover:text-white inline-flex items-center justify-center shrink-0 active:scale-95 transition-all cursor-pointer"
+                              className={`min-w-[44px] min-h-[44px] px-2.5 rounded-xl inline-flex items-center justify-center text-xs font-semibold shrink-0 active:scale-95 transition-all cursor-pointer ${
+                                isArmed
+                                  ? 'bg-[#DC2626] text-white shadow-xs'
+                                  : 'bg-[#DC2626]/10 dark:bg-[#DC2626]/15 text-[#DC2626] dark:text-[#FB7185] hover:bg-[#DC2626] hover:text-white'
+                              }`}
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              {isArmed ? (
+                                <span>{t.common.confirmDeleteShort}</span>
+                              ) : (
+                                <Trash2 className="w-3.5 h-3.5" />
+                              )}
                             </button>
                           </div>
                         );
@@ -1023,8 +1109,8 @@ export function AddTransactionModal({
           </button>
           <button
             type="submit"
-            disabled={submitting || !pharmacyId}
-            className="min-h-[44px] px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-55 text-white text-sm font-semibold active:scale-95 transition-all cursor-pointer"
+            disabled={submitting}
+            className="min-h-[48px] px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-55 text-white text-sm font-semibold active:scale-95 transition-all cursor-pointer"
           >
             {submitting ? t.transactions.saving : t.transactions.saveTransaction}
           </button>

@@ -1,0 +1,60 @@
+name: Build MEDI list Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Setup Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Run TypeScript check & unit tests
+        run: |
+          npm run lint
+          npm test
+
+      - name: Build web bundle & sync Capacitor Android
+        run: |
+          npm run build
+          npx cap sync android
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x android/gradlew
+
+      - name: Build Android Debug APK
+        working-directory: android
+        run: ./gradlew assembleDebug
+
+      - name: Rename APK for easy download
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk MEDI-list-debug.apk
+
+      - name: Upload MEDI-list-debug.apk artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MEDI-list-debug-apk
+          path: MEDI-list-debug.apk
+          retention-days: 30

@@ -15,6 +15,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useLedger } from '../context/LedgerContext';
+import { useTwoTapConfirm } from '../hooks/useTwoTapConfirm';
 import {
   formatDateDisplay,
   formatMoney,
@@ -23,6 +24,7 @@ import {
   getTypeLabel,
 } from '../i18n/translations';
 import type { EnrichedTransaction, PharmacyRecord } from '../types/ledger';
+import { sanitizePhoneHref } from '../utils/validation';
 import { Modal } from './Modal';
 
 interface PharmaciesViewProps {
@@ -83,6 +85,19 @@ export function PharmaciesView({
   const [profileDatesOpen, setProfileDatesOpen] = useState(false);
   const [profileDateFrom, setProfileDateFrom] = useState('');
   const [profileDateTo, setProfileDateTo] = useState('');
+
+  const pharmacyDeleteConfirm = useTwoTapConfirm();
+  const categoryDeleteConfirm = useTwoTapConfirm();
+
+  // Reset profile-scoped filters whenever the user switches to a different pharmacy
+  React.useEffect(() => {
+    setProfileTab('all');
+    setProfileSearch('');
+    setProfileDatesOpen(false);
+    setProfileDateFrom('');
+    setProfileDateTo('');
+    pharmacyDeleteConfirm.disarm();
+  }, [selectedPharmacyId, pharmacyDeleteConfirm]);
 
   React.useEffect(() => {
     if (openAddPharmacySignal > 0) {
@@ -157,7 +172,12 @@ export function PharmaciesView({
     }
   };
 
-  const handleDeletePharmacy = async (ph: PharmacyRecord) => {
+  const handleDeletePharmacy = async (ph: PharmacyRecord, hasTransactions: boolean) => {
+    if (hasTransactions) {
+      showToast(t.validation.pharmacyHasTransactions, 'error');
+      return;
+    }
+    if (!pharmacyDeleteConfirm.tap(ph.id)) return;
     try {
       await removePharmacy(ph.id);
       if (selectedPharmacyId === ph.id) {
@@ -186,6 +206,7 @@ export function PharmaciesView({
 
   const handleDeleteCategory = async (id: string) => {
     if (catSubmitting) return;
+    if (!categoryDeleteConfirm.tap(id)) return;
     setCatError(null);
     setCatSubmitting(true);
     try {
@@ -195,18 +216,6 @@ export function PharmaciesView({
       setCatError(err instanceof Error ? err.message : String(err));
     } finally {
       setCatSubmitting(false);
-    }
-  };
-
-  const handleDeletePharmacy = async (ph: PharmacyRecord) => {
-    try {
-      await removePharmacy(ph.id);
-      if (selectedPharmacyId === ph.id) {
-        onSelectPharmacy(null);
-      }
-      showToast(`${t.pharmacies.deletedPharmacy}: ${ph.name}`, 'info');
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : String(err), 'error');
     }
   };
 
@@ -240,21 +249,39 @@ export function PharmaciesView({
     [pharmacySummaries, selectedPharmacyId],
   );
 
+  const hasUncategorized = useMemo(
+    () => pharmacySummaries.some((s) => !s.pharmacy.categoryId),
+    [pharmacySummaries],
+  );
+
+  const profileDatesInverted =
+    Boolean(profileDateFrom && profileDateTo) && profileDateFrom > profileDateTo;
+
   const profileTransactions = useMemo(() => {
     if (!activeSummary) return [];
     const q = profileSearch.trim().toLowerCase();
+    const effectiveFrom = profileDatesInverted ? profileDateTo : profileDateFrom;
+    const effectiveTo = profileDatesInverted ? profileDateFrom : profileDateTo;
     return transactions.filter((tx) => {
       if (tx.pharmacyId !== activeSummary.pharmacy.id) return false;
       if (profileTab !== 'all' && tx.type !== profileTab) return false;
-      if (profileDateFrom && tx.transactionDate < profileDateFrom) return false;
-      if (profileDateTo && tx.transactionDate > profileDateTo) return false;
+      if (effectiveFrom && tx.transactionDate < effectiveFrom) return false;
+      if (effectiveTo && tx.transactionDate > effectiveTo) return false;
       if (q) {
         const hay = `${tx.medicineName} ${tx.notes}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [activeSummary, profileDateFrom, profileDateTo, profileSearch, profileTab, transactions]);
+  }, [
+    activeSummary,
+    profileDateFrom,
+    profileDateTo,
+    profileDatesInverted,
+    profileSearch,
+    profileTab,
+    transactions,
+  ]);
 
   const renderPharmacyFormModal = () => (
     <Modal
@@ -379,12 +406,12 @@ export function PharmaciesView({
           ? 'text-[#DC2626] dark:text-[#FB7185]'
           : 'text-[#64748B] dark:text-[#94A3B8]';
 
-    const netAccentBorder =
+    const netCardSurface =
       netBalance > 0
-        ? 'border-l-[#059669] dark:border-l-[#34D399]'
+        ? 'border-[#059669]/30 dark:border-[#34D399]/30 bg-[#F0FDF4]/60 dark:bg-[#06211A]/60'
         : netBalance < 0
-          ? 'border-l-[#DC2626] dark:border-l-[#FB7185]'
-          : 'border-l-[#0F766E] dark:border-l-[#2DD4BF]';
+          ? 'border-[#DC2626]/30 dark:border-[#FB7185]/30 bg-[#FEF2F2]/60 dark:bg-[#240D12]/60'
+          : 'border-[#0F766E]/25 dark:border-[#2DD4BF]/25 bg-white dark:bg-[#151920]';
 
     const mutualSentence =
       netBalance > 0
@@ -394,6 +421,7 @@ export function PharmaciesView({
           : t.pharmacies.mutualExplanationSettled;
 
     const hasDateFilter = Boolean(profileDateFrom || profileDateTo);
+    const safePhoneHref = sanitizePhoneHref(pharmacy.phone);
 
     return (
       <div className="space-y-3.5">
@@ -405,9 +433,9 @@ export function PharmaciesView({
             </h1>
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11.5px] text-[#64748B] dark:text-[#94A3B8]">
               <span>{pharmacy.categoryName || t.pharmacies.uncategorized}</span>
-              {pharmacy.phone && (
+              {pharmacy.phone && safePhoneHref && (
                 <a
-                  href={`tel:${pharmacy.phone}`}
+                  href={`tel:${safePhoneHref}`}
                   className="inline-flex items-center gap-1 text-[#0F766E] dark:text-[#2DD4BF] font-medium"
                 >
                   <Phone className="w-3 h-3" />
@@ -471,7 +499,7 @@ export function PharmaciesView({
           </div>
 
           <div
-            className={`bg-white dark:bg-[#151920] border border-[#E2E8F0] dark:border-[#232934] border-l-4 ${netAccentBorder} rounded-2xl px-4 py-3.5 flex items-center justify-between gap-3`}
+            className={`border ${netCardSurface} rounded-2xl px-4 py-3.5 flex items-center justify-between gap-3`}
           >
             <div className="min-w-0 space-y-0.5">
               <div className="flex items-center gap-1.5">
@@ -553,21 +581,28 @@ export function PharmaciesView({
             </div>
 
             {profileDatesOpen && (
-              <div className="grid grid-cols-2 gap-2 animate-panel-expand">
-                <input
-                  type="date"
-                  value={profileDateFrom}
-                  onChange={(e) => setProfileDateFrom(e.target.value)}
-                  aria-label={t.transactions.filterDateFrom}
-                  className="w-full min-h-[40px] px-2.5 py-1.5 rounded-xl border border-[#E2E8F0] dark:border-[#232934] bg-[#F8FAFC] dark:bg-[#0B0E11] text-xs text-[#0F172A] dark:text-[#F8FAFC]"
-                />
-                <input
-                  type="date"
-                  value={profileDateTo}
-                  onChange={(e) => setProfileDateTo(e.target.value)}
-                  aria-label={t.transactions.filterDateTo}
-                  className="w-full min-h-[40px] px-2.5 py-1.5 rounded-xl border border-[#E2E8F0] dark:border-[#232934] bg-[#F8FAFC] dark:bg-[#0B0E11] text-xs text-[#0F172A] dark:text-[#F8FAFC]"
-                />
+              <div className="space-y-1.5 animate-panel-expand">
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="date"
+                    value={profileDateFrom}
+                    onChange={(e) => setProfileDateFrom(e.target.value)}
+                    aria-label={t.transactions.filterDateFrom}
+                    className="w-full min-h-[40px] px-2.5 py-1.5 rounded-xl border border-[#E2E8F0] dark:border-[#232934] bg-[#F8FAFC] dark:bg-[#0B0E11] text-xs text-[#0F172A] dark:text-[#F8FAFC]"
+                  />
+                  <input
+                    type="date"
+                    value={profileDateTo}
+                    onChange={(e) => setProfileDateTo(e.target.value)}
+                    aria-label={t.transactions.filterDateTo}
+                    className="w-full min-h-[40px] px-2.5 py-1.5 rounded-xl border border-[#E2E8F0] dark:border-[#232934] bg-[#F8FAFC] dark:bg-[#0B0E11] text-xs text-[#0F172A] dark:text-[#F8FAFC]"
+                  />
+                </div>
+                {profileDatesInverted && (
+                  <p className="text-[11px] text-[#D97706] dark:text-[#FBBF24]">
+                    {t.validation.dateRangeAdjusted}
+                  </p>
+                )}
               </div>
             )}
           </div>
@@ -732,6 +767,19 @@ export function PharmaciesView({
               {cat.name}
             </button>
           ))}
+          {hasUncategorized && (
+            <button
+              type="button"
+              onClick={() => setCategoryFilter('uncategorized')}
+              className={`min-h-[34px] px-3 py-1 rounded-xl text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
+                categoryFilter === 'uncategorized'
+                  ? 'bg-[#0F766E] text-white shadow-xs'
+                  : 'bg-white dark:bg-[#151920] border border-[#E2E8F0] dark:border-[#232934] text-[#475569] dark:text-[#CBD5E1]'
+              }`}
+            >
+              {t.pharmacies.uncategorized}
+            </button>
+          )}
         </div>
       </div>
 
@@ -787,10 +835,10 @@ export function PharmaciesView({
                     <h2 className="text-[15px] font-bold text-[#0F172A] dark:text-[#F8FAFC] truncate">
                       {item.pharmacy.name}
                     </h2>
-                    <p className="text-[11.5px] text-[#64748B] dark:text-[#94A3B8] mt-0.5 truncate">
+                    <p className="text-[11.5px] text-[#64748B] dark:text-[#94A3B8] mt-0.5 truncate tabular-nums">
                       {item.pharmacy.categoryName || t.pharmacies.uncategorized}
                       {' · '}
-                      {item.transactionCount} {t.pharmacies.transactionsCount}
+                      {formatQuantity(item.transactionCount, language)} {t.pharmacies.transactionsCount}
                     </p>
                   </button>
                   <div className="flex items-center gap-0.5 shrink-0">
@@ -798,21 +846,29 @@ export function PharmaciesView({
                       type="button"
                       onClick={() => openEditPharmacyModal(item.pharmacy)}
                       aria-label={`${t.pharmacies.editPharmacy} ${item.pharmacy.name}`}
-                      className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl text-[#64748B] hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:text-white active:bg-[#F1F5F9] dark:active:bg-[#222833] cursor-pointer"
+                      className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-[#64748B] hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:text-white active:bg-[#F1F5F9] dark:active:bg-[#222833] cursor-pointer"
                     >
                       <Edit3 className="w-4 h-4" />
                     </button>
                     <button
                       type="button"
-                      onClick={() => void handleDeletePharmacy(item.pharmacy)}
+                      onClick={() =>
+                        void handleDeletePharmacy(item.pharmacy, item.transactionCount > 0)
+                      }
                       aria-label={`${t.pharmacies.deletePharmacy} ${item.pharmacy.name}`}
-                      className={`min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl transition-colors cursor-pointer ${
+                      className={`min-w-[44px] min-h-[44px] px-2 flex items-center justify-center rounded-xl text-xs font-semibold transition-all cursor-pointer ${
                         item.transactionCount > 0
                           ? 'text-[#CBD5E1] dark:text-[#334155]'
-                          : 'text-[#64748B] hover:text-[#DC2626] dark:text-[#94A3B8] dark:hover:text-[#FB7185] active:bg-[#DC2626]/10'
+                          : pharmacyDeleteConfirm.armedId === item.pharmacy.id
+                            ? 'bg-[#DC2626] text-white shadow-xs'
+                            : 'text-[#64748B] hover:text-[#DC2626] dark:text-[#94A3B8] dark:hover:text-[#FB7185] active:bg-[#DC2626]/10'
                       }`}
                     >
-                      <Trash2 className="w-4 h-4" />
+                      {pharmacyDeleteConfirm.armedId === item.pharmacy.id ? (
+                        <span>{t.common.confirmDeleteShort}</span>
+                      ) : (
+                        <Trash2 className="w-4 h-4" />
+                      )}
                     </button>
                   </div>
                 </div>
@@ -943,9 +999,10 @@ export function PharmaciesView({
                             setEditingCatId(cat.id);
                             setEditingCatValue(cat.name);
                             setCatError(null);
+                            categoryDeleteConfirm.disarm();
                           }}
                           aria-label={`${t.pharmacies.renameCategory} ${cat.name}`}
-                          className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-[#64748B] hover:text-[#0F172A] dark:hover:text-white active:bg-[#F1F5F9] dark:active:bg-[#222833] cursor-pointer"
+                          className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-[#64748B] hover:text-[#0F172A] dark:hover:text-white active:bg-[#F1F5F9] dark:active:bg-[#222833] cursor-pointer"
                         >
                           <Edit3 className="w-4 h-4" />
                         </button>
@@ -953,9 +1010,17 @@ export function PharmaciesView({
                           type="button"
                           onClick={() => void handleDeleteCategory(cat.id)}
                           aria-label={`${t.pharmacies.deleteCategory} ${cat.name}`}
-                          className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-[#64748B] hover:text-[#DC2626] dark:hover:text-[#FB7185] active:bg-[#DC2626]/5 cursor-pointer"
+                          className={`min-w-[44px] min-h-[44px] px-2 flex items-center justify-center rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                            categoryDeleteConfirm.armedId === cat.id
+                              ? 'bg-[#DC2626] text-white shadow-xs'
+                              : 'text-[#64748B] hover:text-[#DC2626] dark:hover:text-[#FB7185] active:bg-[#DC2626]/5'
+                          }`}
                         >
-                          <Trash2 className="w-4 h-4" />
+                          {categoryDeleteConfirm.armedId === cat.id ? (
+                            <span>{t.common.confirmDeleteShort}</span>
+                          ) : (
+                            <Trash2 className="w-4 h-4" />
+                          )}
                         </button>
                       </div>
                     </>

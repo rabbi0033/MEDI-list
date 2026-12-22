@@ -23,6 +23,7 @@ interface DashboardViewProps {
   onSelectPharmacy: (pharmacyId: string) => void;
   onSelectTransaction: (tx: EnrichedTransaction) => void;
   onNavigateTab: (tab: 'pharmacies' | 'transactions') => void;
+  onOpenUnpricedTransactions: () => void;
 }
 
 export function DashboardView({
@@ -31,6 +32,7 @@ export function DashboardView({
   onSelectPharmacy,
   onSelectTransaction,
   onNavigateTab,
+  onOpenUnpricedTransactions,
 }: DashboardViewProps) {
   const {
     t,
@@ -70,12 +72,12 @@ export function DashboardView({
         ? 'text-[#DC2626] dark:text-[#FB7185]'
         : 'text-[#475569] dark:text-[#94A3B8]';
 
-  const netAccentBorder =
+  const netCardSurface =
     globalSummary.netBalance > 0
-      ? 'border-l-[#059669] dark:border-l-[#34D399]'
+      ? 'border-[#059669]/30 dark:border-[#34D399]/30 bg-[#F0FDF4]/60 dark:bg-[#06211A]/60'
       : globalSummary.netBalance < 0
-        ? 'border-l-[#DC2626] dark:border-l-[#FB7185]'
-        : 'border-l-[#0F766E] dark:border-l-[#2DD4BF]';
+        ? 'border-[#DC2626]/30 dark:border-[#FB7185]/30 bg-[#FEF2F2]/60 dark:bg-[#240D12]/60'
+        : 'border-[#0F766E]/25 dark:border-[#2DD4BF]/25 bg-white dark:bg-[#151920]';
 
   return (
     <div className="space-y-4">
@@ -123,7 +125,7 @@ export function DashboardView({
         {/* Full-Width Signature Net Balance Card */}
         <div
           data-testid="summary-net"
-          className={`bg-white dark:bg-[#151920] border border-[#E2E8F0] dark:border-[#232934] border-l-4 ${netAccentBorder} rounded-2xl px-4 py-3.5 flex items-center justify-between gap-3 shadow-[0_2px_6px_rgba(15,23,42,0.04)]`}
+          className={`border ${netCardSurface} rounded-2xl px-4 py-3.5 flex items-center justify-between gap-3 shadow-[0_2px_6px_rgba(15,23,42,0.04)]`}
         >
           <div className="min-w-0 space-y-0.5">
             <div className="flex items-center gap-1.5">
@@ -246,12 +248,19 @@ export function DashboardView({
               {t.dashboard.recentExchangesTitle}
             </h2>
             {globalSummary.unpricedTransactionCount > 0 && (
-              <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
-                {globalSummary.unpricedTransactionCount}{' '}
-                {language === 'en' && globalSummary.unpricedTransactionCount === 1
-                  ? 'entry without amount'
-                  : t.dashboard.unpricedReminder}
-              </p>
+              <button
+                type="button"
+                onClick={onOpenUnpricedTransactions}
+                className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold text-[#D97706] dark:text-[#FBBF24] hover:underline active:opacity-75 cursor-pointer"
+              >
+                <span className="tabular-nums">
+                  {formatQuantity(globalSummary.unpricedTransactionCount, language)}{' '}
+                  {language === 'en' && globalSummary.unpricedTransactionCount === 1
+                    ? 'entry without amount'
+                    : t.dashboard.unpricedReminder}
+                </span>
+                <ChevronRight className="w-3 h-3 shrink-0" />
+              </button>
             )}
           </div>
           <button

@@ -216,42 +216,72 @@ export async function createCategoryDoc(ownerId: string, name: string): Promise<
   }
 }
 
-export async function updateCategoryDoc(id: string, name: string): Promise<void> {
+export async function updateCategoryDoc(
+  id: string,
+  name: string,
+  affectedPharmacyIds: string[] = [],
+): Promise<void> {
   const cleanName = sanitizeText(name, SCHEMA_LIMITS.CATEGORY_NAME_MAX);
   const path = `categories/${id}`;
   try {
-    await updateDoc(doc(db, 'categories', id), {
-      name: cleanName,
-      normalizedName: normalizeName(cleanName),
-      updatedAt: serverTimestamp(),
-    });
+    if (affectedPharmacyIds.length === 0) {
+      await updateDoc(doc(db, 'categories', id), {
+        name: cleanName,
+        normalizedName: normalizeName(cleanName),
+        updatedAt: serverTimestamp(),
+      });
+      return;
+    }
+
+    const CHUNK_SIZE = 400;
+    for (let i = 0; i < affectedPharmacyIds.length; i += CHUNK_SIZE) {
+      const batch = writeBatch(db);
+      if (i === 0) {
+        batch.update(doc(db, 'categories', id), {
+          name: cleanName,
+          normalizedName: normalizeName(cleanName),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      for (const phId of affectedPharmacyIds.slice(i, i + CHUNK_SIZE)) {
+        batch.update(doc(db, 'pharmacies', phId), {
+          categoryName: cleanName,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 
-export async function deleteMedicineDoc(id: string): Promise<void> {
-  const path = `medicines/${id}`;
-  try {
-    await deleteDoc(doc(db, 'medicines', id));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, path);
-  }
-}
-
-export async function deletePharmacyDoc(id: string): Promise<void> {
-  const path = `pharmacies/${id}`;
-  try {
-    await deleteDoc(doc(db, 'pharmacies', id));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, path);
-  }
-}
-
-export async function deleteCategoryDoc(id: string): Promise<void> {
+export async function deleteCategoryDoc(
+  id: string,
+  affectedPharmacyIds: string[] = [],
+): Promise<void> {
   const path = `categories/${id}`;
   try {
-    await deleteDoc(doc(db, 'categories', id));
+    if (affectedPharmacyIds.length === 0) {
+      await deleteDoc(doc(db, 'categories', id));
+      return;
+    }
+
+    const CHUNK_SIZE = 400;
+    for (let i = 0; i < affectedPharmacyIds.length; i += CHUNK_SIZE) {
+      const batch = writeBatch(db);
+      if (i === 0) {
+        batch.delete(doc(db, 'categories', id));
+      }
+      for (const phId of affectedPharmacyIds.slice(i, i + CHUNK_SIZE)) {
+        batch.update(doc(db, 'pharmacies', phId), {
+          categoryId: '',
+          categoryName: '',
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }

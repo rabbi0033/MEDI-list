@@ -18,7 +18,7 @@ import {
   getTypeLabel,
 } from '../i18n/translations';
 import type { EnrichedTransaction, PaymentRecord } from '../types/ledger';
-import { roundMoney, validatePaymentAgainstTransaction } from '../utils/accounting';
+import { roundMoney, roundQuantity, validatePaymentAgainstTransaction } from '../utils/accounting';
 import { getTodayDateString, isValidDateString } from '../utils/validation';
 import { Modal } from './Modal';
 
@@ -175,6 +175,14 @@ export function TransactionDetailModal({
       setError(t.validation.dateInvalid);
       return;
     }
+    const unchanged =
+      roundMoney(amountNum) === roundMoney(editingPayment.amount) &&
+      editPayDate === editingPayment.paymentDate &&
+      editPayNote.trim() === editingPayment.note.trim();
+    if (unchanged) {
+      setError(t.validation.noChangesDetected);
+      return;
+    }
     if (!editPayReason.trim()) {
       setError(t.validation.reasonRequired);
       return;
@@ -199,6 +207,17 @@ export function TransactionDetailModal({
     }
   };
 
+  const hasNonAmountChanges =
+    editMedicineName.trim() !== tx.medicineName.trim() ||
+    (Number.isFinite(Number(editQtyRaw)) &&
+      roundQuantity(Number(editQtyRaw)) !== roundQuantity(tx.quantity)) ||
+    editUnit.trim() !== tx.unit.trim() ||
+    editDate !== tx.transactionDate ||
+    editNotes.trim() !== tx.notes.trim();
+
+  const isOnlyAddingFirstAmountPreview =
+    tx.totalAmount === null && editTotalRaw.trim() !== '' && !hasNonAmountChanges;
+
   const handleSaveEditTransaction = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitting) return;
@@ -222,11 +241,30 @@ export function TransactionDetailModal({
       }
       nextTotal = roundMoney(amtNum);
     }
+    if (nextTotal === null && tx.paidAmount > 0) {
+      setError(t.validation.cannotClearPaidAmount);
+      return;
+    }
     if (!isValidDateString(editDate)) {
       setError(t.validation.dateInvalid);
       return;
     }
-    const isOnlyAddingFirstAmount = tx.totalAmount === null && nextTotal !== null;
+
+    const amountChanged = nextTotal !== tx.totalAmount;
+    const otherFieldsChanged =
+      editMedicineName.trim() !== tx.medicineName.trim() ||
+      roundQuantity(qtyNum) !== roundQuantity(tx.quantity) ||
+      editUnit.trim() !== tx.unit.trim() ||
+      editDate !== tx.transactionDate ||
+      editNotes.trim() !== tx.notes.trim();
+
+    if (!amountChanged && !otherFieldsChanged) {
+      setError(t.validation.noChangesDetected);
+      return;
+    }
+
+    const isOnlyAddingFirstAmount =
+      tx.totalAmount === null && nextTotal !== null && !otherFieldsChanged;
     if (!isOnlyAddingFirstAmount && !editReason.trim()) {
       setError(t.validation.reasonRequired);
       return;
@@ -710,7 +748,7 @@ export function TransactionDetailModal({
                     id="edit-tx-reason"
                     type="text"
                     maxLength={300}
-                    required={tx.totalAmount !== null}
+                    required={!isOnlyAddingFirstAmountPreview}
                     value={editReason}
                     onChange={(e) => setEditReason(e.target.value)}
                     placeholder={t.correction.reasonPlaceholder}
@@ -740,11 +778,17 @@ export function TransactionDetailModal({
               </form>
             ) : (
               <form onSubmit={handleSaveAdjustment} className="space-y-3.5">
+                {tx.totalAmount === null && (
+                  <p className="p-2.5 rounded-xl bg-[#0F766E]/8 border border-[#0F766E]/20 text-[11.5px] text-[#0F766E] dark:text-[#99F6E4]">
+                    {t.correction.unpricedAdjustmentHint}
+                  </p>
+                )}
+
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={() => setAdjDirection('increase')}
-                    className={`min-h-[42px] px-3 py-2 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
+                    className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
                       adjDirection === 'increase'
                         ? 'border-[#0F766E] bg-[#0F766E]/10 text-[#0F766E] dark:border-[#2DD4BF] dark:text-[#2DD4BF]'
                         : 'border-[#E2E8F0] dark:border-[#232934] text-[#64748B]'
@@ -754,8 +798,9 @@ export function TransactionDetailModal({
                   </button>
                   <button
                     type="button"
+                    disabled={tx.totalAmount === null || tx.totalAmount <= tx.paidAmount}
                     onClick={() => setAdjDirection('decrease')}
-                    className={`min-h-[42px] px-3 py-2 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
+                    className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${
                       adjDirection === 'decrease'
                         ? 'border-[#DC2626] bg-[#DC2626]/10 text-[#DC2626] dark:text-[#FB7185]'
                         : 'border-[#E2E8F0] dark:border-[#232934] text-[#64748B]'
@@ -979,7 +1024,7 @@ export function TransactionDetailModal({
             <div className="space-y-2">
               <h4 className="text-xs font-bold text-[#0F172A] dark:text-[#F8FAFC] inline-flex items-center gap-1.5">
                 <CreditCard className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF]" />
-                {t.payments.sectionTitle} ({tx.payments.length})
+                {t.payments.sectionTitle} ({formatQuantity(tx.payments.length, language)})
               </h4>
 
               {tx.payments.length === 0 ? (
@@ -1010,7 +1055,7 @@ export function TransactionDetailModal({
                       <button
                         type="button"
                         onClick={() => openEditPayment(pay)}
-                        className="min-h-[34px] px-2.5 py-1 rounded-lg border border-[#E2E8F0] dark:border-[#232934] text-xs font-semibold text-[#475569] dark:text-[#CBD5E1] shrink-0 cursor-pointer"
+                        className="min-h-[40px] px-3 py-1 rounded-xl border border-[#E2E8F0] dark:border-[#232934] text-xs font-semibold text-[#475569] dark:text-[#CBD5E1] shrink-0 cursor-pointer"
                       >
                         {t.payments.editPaymentBtn}
                       </button>
@@ -1024,7 +1069,7 @@ export function TransactionDetailModal({
             <div className="space-y-2 pt-2 border-t border-[#E2E8F0] dark:border-[#232934]">
               <h4 className="text-xs font-bold text-[#0F172A] dark:text-[#F8FAFC] inline-flex items-center gap-1.5">
                 <History className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF]" />
-                {t.correction.auditSectionTitle} ({tx.auditLogs.length})
+                {t.correction.auditSectionTitle} ({formatQuantity(tx.auditLogs.length, language)})
               </h4>
 
               {tx.auditLogs.length === 0 ? (

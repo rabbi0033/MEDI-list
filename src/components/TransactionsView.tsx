@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -21,27 +21,52 @@ import type {
   TransactionFilters,
   TransactionType,
 } from '../types/ledger';
+import type { TransactionFilterPreset } from '../App';
 import { filterTransactions } from '../utils/accounting';
 
 interface TransactionsViewProps {
   onOpenAddTransaction: () => void;
   onSelectTransaction: (tx: EnrichedTransaction) => void;
+  filterPreset?: TransactionFilterPreset | null;
 }
 
 export function TransactionsView({
   onSelectTransaction,
+  filterPreset,
 }: TransactionsViewProps) {
   const { t, language, currencySymbol, pharmacies, transactions } = useLedger();
 
-  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(
+    Boolean(filterPreset?.paymentStatus),
+  );
   const [filters, setFilters] = useState<TransactionFilters>({
-    search: '',
+    search: filterPreset?.search ?? '',
     pharmacyId: 'all',
     type: 'all',
-    paymentStatus: 'all',
+    paymentStatus: filterPreset?.paymentStatus ?? 'all',
     dateFrom: '',
     dateTo: '',
   });
+  const lastAppliedPresetRef = useRef<number | null>(filterPreset?.key ?? null);
+
+  useEffect(() => {
+    if (!filterPreset || filterPreset.key === lastAppliedPresetRef.current) return;
+    lastAppliedPresetRef.current = filterPreset.key;
+    setFilters({
+      search: filterPreset.search ?? '',
+      pharmacyId: 'all',
+      type: 'all',
+      paymentStatus: filterPreset.paymentStatus ?? 'all',
+      dateFrom: '',
+      dateTo: '',
+    });
+    if (filterPreset.paymentStatus) {
+      setFiltersOpen(true);
+    }
+  }, [filterPreset]);
+
+  const datesInverted =
+    Boolean(filters.dateFrom && filters.dateTo) && filters.dateFrom > filters.dateTo;
 
   const filtered = useMemo(
     () => filterTransactions(transactions, filters),
@@ -115,7 +140,7 @@ export function TransactionsView({
             <SlidersHorizontal className="w-4 h-4" />
             {activeFilterCount > 0 && (
               <span className="w-4 h-4 rounded-full bg-[#0F766E] dark:bg-[#2DD4BF] text-white dark:text-[#0B0E11] text-[10px] font-bold flex items-center justify-center tabular-nums">
-                {activeFilterCount}
+                {formatQuantity(activeFilterCount, language)}
               </span>
             )}
           </button>
@@ -207,6 +232,12 @@ export function TransactionsView({
               </div>
             </div>
 
+            {datesInverted && (
+              <p className="text-[11px] text-[#D97706] dark:text-[#FBBF24]">
+                {t.validation.dateRangeAdjusted}
+              </p>
+            )}
+
             {hasAnyFilter && (
               <div className="flex justify-end pt-1">
                 <button
@@ -226,7 +257,7 @@ export function TransactionsView({
       {/* Results Count Strip */}
       <div className="flex items-center justify-between px-1 text-[11.5px] text-[#64748B] dark:text-[#94A3B8]">
         <span className="tabular-nums font-medium">
-          {filtered.length} {t.pharmacies.transactionsCount}
+          {formatQuantity(filtered.length, language)} {t.pharmacies.transactionsCount}
         </span>
         {hasAnyFilter && !filtersOpen && (
           <button

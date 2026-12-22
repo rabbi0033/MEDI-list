@@ -1,15 +1,33 @@
 import React from 'react';
 import { Wifi, BatteryFull, Signal } from 'lucide-react';
+import { isNativeAndroid } from '../lib/androidBridge';
 
 interface PhoneFrameProps {
   children: React.ReactNode;
 }
 
 /**
- * Full-bleed edge-to-edge native mobile layout on actual phone screens (< 640px),
- * and a realistic centered 390px phone device preview frame when opened on PC/desktop.
+ * Full-bleed edge-to-edge native mobile layout inside the Android app and on actual phone screens (< 640px),
+ * and a realistic centered 390px phone device preview frame when opened on PC/desktop browsers.
  */
 export function PhoneFrame({ children }: PhoneFrameProps) {
+  if (isNativeAndroid()) {
+    return (
+      <div
+        id="phone-viewport"
+        className="relative h-[100dvh] w-full flex flex-col overflow-hidden bg-[#F4F7F9] dark:bg-[#0B0E11] text-[#0F172A] dark:text-[#F8FAFC]"
+      >
+        <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
+          {children}
+        </div>
+        <div
+          id="phone-overlay-root"
+          className="pointer-events-none absolute inset-0 z-50"
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="h-[100dvh] w-full overflow-hidden bg-[#F4F7F9] dark:bg-[#0B0E11] sm:bg-[#DCE4EA] sm:dark:bg-[#050709] sm:flex sm:items-center sm:justify-center sm:p-4 sm:bg-[radial-gradient(ellipse_at_top,_rgba(15,118,110,0.09),_transparent_58%)] sm:dark:bg-[radial-gradient(ellipse_at_top,_rgba(20,184,166,0.12),_transparent_55%)]">
       {/* Hardware Device Shell (visible only on PC / >= sm) */}

@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0F766E" />
+      <stop offset="100%" stop-color="#0B4F6C" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#bg)" />
+  <rect x="68" y="68" width="376" height="376" rx="76" fill="#FFFFFF" fill-opacity="0.10" />
+  <!-- Crisp medical plus badge -->
+  <rect x="128" y="132" width="112" height="112" rx="28" fill="#FFFFFF" />
+  <rect x="172" y="156" width="24" height="64" rx="8" fill="#0F766E" />
+  <rect x="152" y="176" width="64" height="24" rx="8" fill="#0F766E" />
+  <!-- Clean ledger list lines -->
+  <rect x="272" y="152" width="112" height="26" rx="13" fill="#FFFFFF" />
+  <rect x="272" y="200" width="84" height="22" rx="11" fill="#99F6E4" />
+  <rect x="128" y="286" width="256" height="26" rx="13" fill="#FFFFFF" fill-opacity="0.95" />
+  <rect x="128" y="340" width="196" height="26" rx="13" fill="#CCFBF1" fill-opacity="0.88" />
+  <circle cx="364" cy="353" r="20" fill="#34D399" />
+</svg>
