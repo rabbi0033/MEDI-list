@@ -26,6 +26,7 @@ import {
 import type { EnrichedTransaction, PharmacyRecord } from '../types/ledger';
 import { sanitizePhoneHref } from '../utils/validation';
 import { Modal } from './Modal';
+import { DatePickerField } from './DatePickerField';
 
 interface PharmaciesViewProps {
   selectedPharmacyId: string | null;
@@ -408,10 +409,10 @@ export function PharmaciesView({
 
     const netCardSurface =
       netBalance > 0
-        ? 'border-[#059669]/30 dark:border-[#34D399]/30 bg-[#F0FDF4]/60 dark:bg-[#06211A]/60'
+        ? 'border-[#059669]/30 dark:border-[#34D399]/30 bg-gradient-to-br from-[#F0FDF4] via-white to-[#ECFDF5] dark:from-[#07261E] dark:via-[#121922] dark:to-[#0A221B]'
         : netBalance < 0
-          ? 'border-[#DC2626]/30 dark:border-[#FB7185]/30 bg-[#FEF2F2]/60 dark:bg-[#240D12]/60'
-          : 'border-[#0F766E]/25 dark:border-[#2DD4BF]/25 bg-white dark:bg-[#151920]';
+          ? 'border-[#DC2626]/30 dark:border-[#FB7185]/30 bg-gradient-to-br from-[#FEF2F2] via-white to-[#FFF1F2] dark:from-[#260D13] dark:via-[#151820] dark:to-[#1F0E14]'
+          : 'border-[#0F766E]/25 dark:border-[#2DD4BF]/25 bg-gradient-to-br from-[#F0FDFA] via-white to-white dark:from-[#0F2426] dark:via-[#151920] dark:to-[#151920]';
 
     const mutualSentence =
       netBalance > 0
@@ -463,7 +464,7 @@ export function PharmaciesView({
             <button
               type="button"
               onClick={() => onOpenAddTransaction(pharmacy.id)}
-              className="min-h-[38px] px-3 rounded-xl bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-semibold inline-flex items-center gap-1 active:scale-95 transition-all cursor-pointer"
+              className="min-h-[38px] px-3 rounded-xl bg-gradient-to-r from-[#0F766E] to-[#0B5D6B] hover:from-[#115E59] hover:to-[#0A4F5C] text-white text-xs font-semibold shadow-sm shadow-[#0F766E]/25 inline-flex items-center gap-1 active:scale-95 transition-all cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
               {t.nav.quickAdd}
@@ -473,24 +474,28 @@ export function PharmaciesView({
 
         {/* Profile 3-Card Financial Summary (2-Up + Net Balance Hero) */}
         <section className="space-y-2.5">
-          <div className="grid grid-cols-2 gap-2.5">
-            <div className="bg-white dark:bg-[#151920] border border-[#E2E8F0] dark:border-[#232934] rounded-2xl p-3.5 space-y-1.5">
+          <div className="grid grid-cols-2 gap-2.5 animate-stagger-1">
+            <div className="bg-gradient-to-br from-[#F0FDF4]/85 via-white to-white dark:from-[#07231B]/80 dark:via-[#151920] dark:to-[#151920] border border-[#059669]/20 dark:border-[#34D399]/20 rounded-2xl p-3.5 space-y-1.5 shadow-[0_3px_12px_rgba(5,150,105,0.06)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.24)]">
               <div className="flex items-center justify-between gap-1">
                 <span className="text-[11.5px] font-medium text-[#64748B] dark:text-[#94A3B8] truncate">
                   {t.pharmacies.profileReceivable}
                 </span>
-                <ArrowUpRight className="w-3.5 h-3.5 text-[#059669] dark:text-[#34D399] shrink-0" />
+                <span className="w-6 h-6 rounded-lg bg-[#059669]/12 dark:bg-[#34D399]/18 flex items-center justify-center shrink-0">
+                  <ArrowUpRight className="w-3.5 h-3.5 text-[#059669] dark:text-[#34D399]" />
+                </span>
               </div>
               <p className="text-lg font-bold tabular-nums text-[#059669] dark:text-[#34D399] truncate">
                 {formatMoney(totalReceivable, currencySymbol, language)}
               </p>
             </div>
-            <div className="bg-white dark:bg-[#151920] border border-[#E2E8F0] dark:border-[#232934] rounded-2xl p-3.5 space-y-1.5">
+            <div className="bg-gradient-to-br from-[#FEF2F2]/85 via-white to-white dark:from-[#240E14]/80 dark:via-[#151920] dark:to-[#151920] border border-[#DC2626]/20 dark:border-[#FB7185]/20 rounded-2xl p-3.5 space-y-1.5 shadow-[0_3px_12px_rgba(220,38,38,0.06)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.24)]">
               <div className="flex items-center justify-between gap-1">
                 <span className="text-[11.5px] font-medium text-[#64748B] dark:text-[#94A3B8] truncate">
                   {t.pharmacies.profilePayable}
                 </span>
-                <ArrowDownLeft className="w-3.5 h-3.5 text-[#DC2626] dark:text-[#FB7185] shrink-0" />
+                <span className="w-6 h-6 rounded-lg bg-[#DC2626]/12 dark:bg-[#FB7185]/18 flex items-center justify-center shrink-0">
+                  <ArrowDownLeft className="w-3.5 h-3.5 text-[#DC2626] dark:text-[#FB7185]" />
+                </span>
               </div>
               <p className="text-lg font-bold tabular-nums text-[#DC2626] dark:text-[#FB7185] truncate">
                 {formatMoney(totalPayable, currencySymbol, language)}
@@ -499,7 +504,7 @@ export function PharmaciesView({
           </div>
 
           <div
-            className={`border ${netCardSurface} rounded-2xl px-4 py-3.5 flex items-center justify-between gap-3`}
+            className={`border ${netCardSurface} rounded-2xl px-4 py-3.5 flex items-center justify-between gap-3 shadow-[0_4px_14px_rgba(15,23,42,0.05)] dark:shadow-[0_6px_18px_rgba(0,0,0,0.28)] animate-stagger-2`}
           >
             <div className="min-w-0 space-y-0.5">
               <div className="flex items-center gap-1.5">
@@ -519,7 +524,7 @@ export function PharmaciesView({
         </section>
 
         {/* Tabs + Compact Search & Date Toggle */}
-        <section className="bg-white dark:bg-[#151920] border border-[#E2E8F0] dark:border-[#232934] rounded-2xl overflow-hidden">
+        <section className="bg-white dark:bg-[#151920] border border-[#E2E8F0]/90 dark:border-[#252C38] rounded-2xl overflow-hidden shadow-[0_2px_10px_rgba(15,23,42,0.04)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.22)] animate-stagger-3">
           <div className="p-3 border-b border-[#E2E8F0] dark:border-[#232934] space-y-2.5">
             <div
               role="tablist"
@@ -583,19 +588,23 @@ export function PharmaciesView({
             {profileDatesOpen && (
               <div className="space-y-1.5 animate-panel-expand">
                 <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="date"
+                  <DatePickerField
                     value={profileDateFrom}
-                    onChange={(e) => setProfileDateFrom(e.target.value)}
-                    aria-label={t.transactions.filterDateFrom}
-                    className="w-full min-h-[40px] px-2.5 py-1.5 rounded-xl border border-[#E2E8F0] dark:border-[#232934] bg-[#F8FAFC] dark:bg-[#0B0E11] text-xs text-[#0F172A] dark:text-[#F8FAFC]"
+                    onChange={setProfileDateFrom}
+                    language={language}
+                    label={t.transactions.filterDateFrom}
+                    placeholder={t.transactions.filterDateFrom}
+                    clearable
+                    compact
                   />
-                  <input
-                    type="date"
+                  <DatePickerField
                     value={profileDateTo}
-                    onChange={(e) => setProfileDateTo(e.target.value)}
-                    aria-label={t.transactions.filterDateTo}
-                    className="w-full min-h-[40px] px-2.5 py-1.5 rounded-xl border border-[#E2E8F0] dark:border-[#232934] bg-[#F8FAFC] dark:bg-[#0B0E11] text-xs text-[#0F172A] dark:text-[#F8FAFC]"
+                    onChange={setProfileDateTo}
+                    language={language}
+                    label={t.transactions.filterDateTo}
+                    placeholder={t.transactions.filterDateTo}
+                    clearable
+                    compact
                   />
                 </div>
                 {profileDatesInverted && (
@@ -824,7 +833,7 @@ export function PharmaciesView({
             return (
               <div
                 key={item.pharmacy.id}
-                className="bg-white dark:bg-[#151920] border border-[#E2E8F0] dark:border-[#232934] rounded-2xl p-3.5 space-y-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
+                className="bg-white dark:bg-[#151920] border border-[#E2E8F0]/90 dark:border-[#252C38] hover:border-[#0F766E]/35 dark:hover:border-[#2DD4BF]/35 rounded-2xl p-3.5 space-y-3 shadow-[0_2px_10px_rgba(15,23,42,0.04)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.22)] transition-all duration-150"
               >
                 <div className="flex items-start justify-between gap-2">
                   <button

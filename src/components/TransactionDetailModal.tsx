@@ -21,6 +21,7 @@ import type { EnrichedTransaction, PaymentRecord } from '../types/ledger';
 import { roundMoney, roundQuantity, validatePaymentAgainstTransaction } from '../utils/accounting';
 import { getTodayDateString, isValidDateString } from '../utils/validation';
 import { Modal } from './Modal';
+import { DatePickerField } from './DatePickerField';
 
 interface TransactionDetailModalProps {
   transactionId: string | null;
@@ -436,13 +437,13 @@ export function TransactionDetailModal({
                 >
                   {t.payments.dateLabel}
                 </label>
-                <input
+                <DatePickerField
                   id="pay-date"
-                  type="date"
-                  required
                   value={payDate}
-                  onChange={(e) => setPayDate(e.target.value)}
-                  className="w-full min-h-[44px] px-2.5 py-2 rounded-xl border border-[#E2E8F0] dark:border-[#232934] bg-white dark:bg-[#0B0E11] text-sm text-[#0F172A] dark:text-[#F8FAFC]"
+                  onChange={setPayDate}
+                  language={language}
+                  label={t.payments.dateLabel}
+                  className="bg-white dark:bg-[#0B0E11]"
                 />
               </div>
             </div>
@@ -521,13 +522,13 @@ export function TransactionDetailModal({
                 >
                   {t.payments.dateLabel}
                 </label>
-                <input
+                <DatePickerField
                   id="edit-pay-date"
-                  type="date"
-                  required
                   value={editPayDate}
-                  onChange={(e) => setEditPayDate(e.target.value)}
-                  className="w-full min-h-[44px] px-2.5 py-2 rounded-xl border border-[#E2E8F0] dark:border-[#232934] bg-white dark:bg-[#0B0E11] text-sm text-[#0F172A] dark:text-[#F8FAFC]"
+                  onChange={setEditPayDate}
+                  language={language}
+                  label={t.payments.dateLabel}
+                  className="bg-white dark:bg-[#0B0E11]"
                 />
               </div>
             </div>
@@ -709,13 +710,13 @@ export function TransactionDetailModal({
                     >
                       {t.transactions.dateLabel}
                     </label>
-                    <input
+                    <DatePickerField
                       id="edit-tx-date"
-                      type="date"
-                      required
                       value={editDate}
-                      onChange={(e) => setEditDate(e.target.value)}
-                      className="w-full min-h-[42px] px-2.5 py-2 rounded-xl border border-[#E2E8F0] dark:border-[#232934] bg-white dark:bg-[#0B0E11] text-sm text-[#0F172A] dark:text-[#F8FAFC]"
+                      onChange={setEditDate}
+                      language={language}
+                      label={t.transactions.dateLabel}
+                      className="bg-white dark:bg-[#0B0E11]"
                     />
                   </div>
                 </div>
@@ -936,7 +937,13 @@ export function TransactionDetailModal({
             </div>
 
             {/* Financial Figures Grid + Payment Progress Bar */}
-            <div className="p-3.5 rounded-2xl bg-[#F4F7F9] dark:bg-[#0B0E11] border border-[#E2E8F0] dark:border-[#232934] space-y-3">
+            <div
+              className={`p-3.5 rounded-2xl border space-y-3 shadow-[0_2px_10px_rgba(15,23,42,0.04)] ${
+                isGiven
+                  ? 'bg-gradient-to-br from-[#F0FDF4]/80 via-[#F8FAFC] to-white dark:from-[#07231B]/75 dark:via-[#0F141B] dark:to-[#0B0E11] border-[#059669]/25 dark:border-[#34D399]/25'
+                  : 'bg-gradient-to-br from-[#FEF2F2]/80 via-[#F8FAFC] to-white dark:from-[#240E14]/75 dark:via-[#0F141B] dark:to-[#0B0E11] border-[#DC2626]/25 dark:border-[#FB7185]/25'
+              }`}
+            >
               <div className="grid grid-cols-3 gap-2">
                 <div className="min-w-0">
                   <span className="block text-[10.5px] text-[#64748B] dark:text-[#94A3B8] truncate">
@@ -981,8 +988,8 @@ export function TransactionDetailModal({
                     <div
                       className={`h-full rounded-full transition-all duration-300 ${
                         progressPct >= 100
-                          ? 'bg-[#059669] dark:bg-[#34D399]'
-                          : 'bg-[#0F766E] dark:bg-[#2DD4BF]'
+                          ? 'bg-gradient-to-r from-[#059669] to-[#10B981] dark:from-[#10B981] dark:to-[#34D399]'
+                          : 'bg-gradient-to-r from-[#0F766E] to-[#14B8A6] dark:from-[#14B8A6] dark:to-[#2DD4BF]'
                       }`}
                       style={{ width: `${progressPct}%` }}
                     />
@@ -993,14 +1000,14 @@ export function TransactionDetailModal({
 
             {/* Primary Context Action */}
             {tx.totalAmount === null ? (
-              <div className="p-3.5 rounded-2xl bg-[#0F766E]/8 border border-[#0F766E]/20 space-y-2.5">
+              <div className="p-3.5 rounded-2xl bg-gradient-to-br from-[#F0FDFA] to-white dark:from-[#0C2425] dark:to-[#151920] border border-[#0F766E]/25 space-y-2.5">
                 <p className="text-xs text-[#0F766E] dark:text-[#99F6E4]">
                   {t.payments.cannotPayNoAmount}
                 </p>
                 <button
                   type="button"
                   onClick={() => openEditTransaction('edit')}
-                  className="w-full min-h-[42px] px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-semibold cursor-pointer"
+                  className="w-full min-h-[42px] px-4 py-2 rounded-xl bg-gradient-to-r from-[#0F766E] to-[#0B5D6B] hover:from-[#115E59] hover:to-[#0A4F5C] text-white text-xs font-semibold shadow-sm shadow-[#0F766E]/25 active:scale-[0.98] transition-all cursor-pointer"
                 >
                   {t.transactions.addAmountNow}
                 </button>
@@ -1009,7 +1016,7 @@ export function TransactionDetailModal({
               <button
                 type="button"
                 onClick={openAddPayment}
-                className="w-full min-h-[46px] px-4 py-2.5 rounded-2xl bg-[#0F766E] hover:bg-[#115E59] active:scale-[0.98] text-white text-sm font-semibold shadow-sm shadow-[#0F766E]/20 transition-all inline-flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full min-h-[46px] px-4 py-2.5 rounded-2xl bg-gradient-to-r from-[#0F766E] to-[#0B5D6B] hover:from-[#115E59] hover:to-[#0A4F5C] active:scale-[0.98] text-white text-sm font-semibold shadow-md shadow-[#0F766E]/25 transition-all inline-flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
                 {t.transactions.recordPayment}

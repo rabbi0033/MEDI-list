@@ -6,9 +6,10 @@ import { Modal } from './Modal';
 
 interface PWAInstallButtonProps {
   compact?: boolean;
+  onOpenHub?: () => void;
 }
 
-export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
+export function PWAInstallButton({ compact = false, onOpenHub }: PWAInstallButtonProps) {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const { language } = useLedger();
   const [showGuide, setShowGuide] = useState(false);
@@ -31,6 +32,10 @@ export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
       await install();
       return;
     }
+    if (onOpenHub) {
+      onOpenHub();
+      return;
+    }
     setShowGuide(true);
   };
 
@@ -41,8 +46,8 @@ export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
         onClick={() => void handleClick()}
         className={
           compact
-            ? 'min-h-[40px] px-3 py-1.5 rounded-xl bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap active:scale-[0.97] transition-all cursor-pointer'
-            : 'w-full min-h-[46px] px-4 py-2.5 rounded-xl bg-[#0F766E] hover:bg-[#115E59] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-sm shadow-[#0F766E]/20 active:scale-[0.98] transition-all cursor-pointer'
+            ? 'min-h-[40px] px-3 py-1.5 rounded-xl bg-gradient-to-r from-[#0F766E] to-[#0B5D6B] hover:from-[#115E59] hover:to-[#0A4F5C] text-white text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap active:scale-[0.97] transition-all cursor-pointer'
+            : 'w-full min-h-[46px] px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#0F766E] to-[#0B5D6B] hover:from-[#115E59] hover:to-[#0A4F5C] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-sm shadow-[#0F766E]/25 active:scale-[0.98] transition-all cursor-pointer'
         }
       >
         {isInstallable ? (

@@ -112,7 +112,7 @@ export function AuthGate() {
       </header>
 
       <main className="flex-1 flex flex-col justify-center px-4 py-5 space-y-4">
-        <div className="bg-white dark:bg-[#151920] border border-[#E2E8F0] dark:border-[#232934] rounded-3xl p-5 space-y-5 shadow-xs">
+        <div className="bg-gradient-to-br from-[#F0FDFA]/85 via-white to-white dark:from-[#0B2324]/75 dark:via-[#151920] dark:to-[#151920] border border-[#0F766E]/20 dark:border-[#2DD4BF]/20 rounded-3xl p-5 space-y-5 shadow-[0_8px_28px_rgba(15,23,42,0.06)] dark:shadow-[0_10px_30px_rgba(0,0,0,0.35)]">
           <div className="space-y-2.5">
             <div className="flex items-center gap-3">
               <BrandLogo size="lg" />
@@ -154,7 +154,7 @@ export function AuthGate() {
               type="button"
               disabled={authLoading || !isFirebaseConfigured}
               onClick={() => void signInWithGoogle()}
-              className="w-full min-h-[48px] px-4 py-3 rounded-2xl bg-[#0F766E] hover:bg-[#115E59] active:scale-[0.98] disabled:opacity-60 text-white text-sm font-semibold shadow-md shadow-[#0F766E]/20 transition-all flex items-center justify-center gap-2.5 cursor-pointer"
+              className="w-full min-h-[48px] px-4 py-3 rounded-2xl bg-gradient-to-r from-[#0F766E] to-[#0B5D6B] hover:from-[#115E59] hover:to-[#0A4F5C] active:scale-[0.98] disabled:opacity-60 text-white text-sm font-semibold shadow-md shadow-[#0F766E]/25 transition-all flex items-center justify-center gap-2.5 cursor-pointer"
             >
               <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                 <path

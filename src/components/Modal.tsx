@@ -50,7 +50,7 @@ export function Modal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-h-[88%] flex flex-col bg-white dark:bg-[#151920] border-t border-[#E2E8F0] dark:border-[#232934] rounded-t-[28px] shadow-2xl overflow-hidden animate-sheet-enter pb-safe">
+      <div className="w-full max-h-[88%] flex flex-col bg-white dark:bg-[#151920] border-t border-[#E2E8F0] dark:border-[#232934] rounded-t-[28px] shadow-[0_-18px_50px_rgba(15,23,42,0.2)] dark:shadow-[0_-18px_50px_rgba(0,0,0,0.58)] overflow-hidden animate-sheet-spring pb-safe">
         {/* Native Bottom Sheet Drag Handle */}
         <div className="pt-2.5 pb-1 flex justify-center shrink-0" aria-hidden="true">
           <span className="w-10 h-1 rounded-full bg-[#CBD5E1] dark:bg-[#333B4A]" />

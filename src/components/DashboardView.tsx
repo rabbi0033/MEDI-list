@@ -74,10 +74,10 @@ export function DashboardView({
 
   const netCardSurface =
     globalSummary.netBalance > 0
-      ? 'border-[#059669]/30 dark:border-[#34D399]/30 bg-[#F0FDF4]/60 dark:bg-[#06211A]/60'
+      ? 'border-[#059669]/30 dark:border-[#34D399]/30 bg-gradient-to-br from-[#F0FDF4] via-white to-[#ECFDF5] dark:from-[#07261E] dark:via-[#121922] dark:to-[#0A221B]'
       : globalSummary.netBalance < 0
-        ? 'border-[#DC2626]/30 dark:border-[#FB7185]/30 bg-[#FEF2F2]/60 dark:bg-[#240D12]/60'
-        : 'border-[#0F766E]/25 dark:border-[#2DD4BF]/25 bg-white dark:bg-[#151920]';
+        ? 'border-[#DC2626]/30 dark:border-[#FB7185]/30 bg-gradient-to-br from-[#FEF2F2] via-white to-[#FFF1F2] dark:from-[#260D13] dark:via-[#151820] dark:to-[#1F0E14]'
+        : 'border-[#0F766E]/25 dark:border-[#2DD4BF]/25 bg-gradient-to-br from-[#F0FDFA] via-white to-white dark:from-[#0F2426] dark:via-[#151920] dark:to-[#151920]';
 
   return (
     <div className="space-y-4">
@@ -86,17 +86,17 @@ export function DashboardView({
       {/* Exactly Three Primary Financial Summary Cards — Compact Phone Layout */}
       <section aria-label="Financial summary" className="space-y-2.5">
         {/* 2-Up Receivable & Payable */}
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-2 gap-2.5 animate-stagger-1">
           <div
             data-testid="summary-receivable"
-            className="bg-white dark:bg-[#151920] border border-[#E2E8F0] dark:border-[#232934] rounded-2xl p-3.5 space-y-2 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
+            className="bg-gradient-to-br from-[#F0FDF4]/85 via-white to-white dark:from-[#07231B]/80 dark:via-[#151920] dark:to-[#151920] border border-[#059669]/20 dark:border-[#34D399]/20 rounded-2xl p-3.5 space-y-2 shadow-[0_3px_12px_rgba(5,150,105,0.06)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.24)] transition-transform duration-200 hover:-translate-y-[1px]"
           >
             <div className="flex items-center justify-between gap-1.5">
               <span className="text-[11.5px] font-medium text-[#64748B] dark:text-[#94A3B8] truncate">
                 {t.dashboard.totalReceivable}
               </span>
-              <span className="w-6 h-6 rounded-lg bg-[#059669]/10 dark:bg-[#34D399]/15 text-[#059669] dark:text-[#34D399] flex items-center justify-center shrink-0">
-                <ArrowUpRight className="w-3.5 h-3.5" strokeWidth={2.4} />
+              <span className="w-7 h-7 rounded-xl bg-gradient-to-br from-[#059669]/18 to-[#10B981]/10 dark:from-[#34D399]/22 dark:to-[#059669]/15 text-[#059669] dark:text-[#34D399] flex items-center justify-center shrink-0">
+                <ArrowUpRight className="w-3.5 h-3.5" strokeWidth={2.5} />
               </span>
             </div>
             <p className="text-[20px] leading-tight font-bold tracking-tight tabular-nums text-[#059669] dark:text-[#34D399] truncate">
@@ -106,14 +106,14 @@ export function DashboardView({
 
           <div
             data-testid="summary-payable"
-            className="bg-white dark:bg-[#151920] border border-[#E2E8F0] dark:border-[#232934] rounded-2xl p-3.5 space-y-2 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
+            className="bg-gradient-to-br from-[#FEF2F2]/85 via-white to-white dark:from-[#240E14]/80 dark:via-[#151920] dark:to-[#151920] border border-[#DC2626]/20 dark:border-[#FB7185]/20 rounded-2xl p-3.5 space-y-2 shadow-[0_3px_12px_rgba(220,38,38,0.06)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.24)] transition-transform duration-200 hover:-translate-y-[1px]"
           >
             <div className="flex items-center justify-between gap-1.5">
               <span className="text-[11.5px] font-medium text-[#64748B] dark:text-[#94A3B8] truncate">
                 {t.dashboard.totalPayable}
               </span>
-              <span className="w-6 h-6 rounded-lg bg-[#DC2626]/10 dark:bg-[#FB7185]/15 text-[#DC2626] dark:text-[#FB7185] flex items-center justify-center shrink-0">
-                <ArrowDownLeft className="w-3.5 h-3.5" strokeWidth={2.4} />
+              <span className="w-7 h-7 rounded-xl bg-gradient-to-br from-[#DC2626]/18 to-[#F43F5E]/10 dark:from-[#FB7185]/22 dark:to-[#DC2626]/15 text-[#DC2626] dark:text-[#FB7185] flex items-center justify-center shrink-0">
+                <ArrowDownLeft className="w-3.5 h-3.5" strokeWidth={2.5} />
               </span>
             </div>
             <p className="text-[20px] leading-tight font-bold tracking-tight tabular-nums text-[#DC2626] dark:text-[#FB7185] truncate">
@@ -125,7 +125,7 @@ export function DashboardView({
         {/* Full-Width Signature Net Balance Card */}
         <div
           data-testid="summary-net"
-          className={`border ${netCardSurface} rounded-2xl px-4 py-3.5 flex items-center justify-between gap-3 shadow-[0_2px_6px_rgba(15,23,42,0.04)]`}
+          className={`border ${netCardSurface} rounded-2xl px-4 py-3.5 flex items-center justify-between gap-3 shadow-[0_4px_14px_rgba(15,23,42,0.05)] dark:shadow-[0_6px_18px_rgba(0,0,0,0.28)] animate-stagger-2`}
         >
           <div className="min-w-0 space-y-0.5">
             <div className="flex items-center gap-1.5">
@@ -150,7 +150,7 @@ export function DashboardView({
       </section>
 
       {/* Partner Pharmacy Balances */}
-      <section className="bg-white dark:bg-[#151920] border border-[#E2E8F0] dark:border-[#232934] rounded-2xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+      <section className="bg-white dark:bg-[#151920] border border-[#E2E8F0]/90 dark:border-[#252C38] rounded-2xl overflow-hidden shadow-[0_2px_10px_rgba(15,23,42,0.04)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.22)] animate-stagger-3">
         <div className="px-4 py-3 border-b border-[#E2E8F0] dark:border-[#232934] flex items-center justify-between gap-3">
           <h2 className="text-[13.5px] font-bold text-[#0F172A] dark:text-[#F8FAFC]">
             {t.dashboard.pharmacyBalancesTitle}
@@ -206,7 +206,7 @@ export function DashboardView({
                   key={item.pharmacy.id}
                   type="button"
                   onClick={() => onSelectPharmacy(item.pharmacy.id)}
-                  className="w-full min-h-[60px] px-3.5 py-3 flex items-center justify-between gap-2.5 text-left active:bg-[#F4F7F9] dark:active:bg-[#1C212B] transition-colors cursor-pointer"
+                  className="w-full min-h-[60px] px-3.5 py-3 flex items-center justify-between gap-2.5 text-left hover:bg-[#F8FAFC] dark:hover:bg-[#1A202A] active:bg-[#F1F5F9] dark:active:bg-[#1F2633] transition-colors duration-150 cursor-pointer"
                 >
                   <div className="min-w-0">
                     <p className="text-[13.5px] font-semibold text-[#0F172A] dark:text-[#F8FAFC] truncate">
@@ -241,7 +241,7 @@ export function DashboardView({
       </section>
 
       {/* Recent Exchanges */}
-      <section className="bg-white dark:bg-[#151920] border border-[#E2E8F0] dark:border-[#232934] rounded-2xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+      <section className="bg-white dark:bg-[#151920] border border-[#E2E8F0]/90 dark:border-[#252C38] rounded-2xl overflow-hidden shadow-[0_2px_10px_rgba(15,23,42,0.04)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.22)] animate-stagger-4">
         <div className="px-4 py-3 border-b border-[#E2E8F0] dark:border-[#232934] flex items-center justify-between gap-2">
           <div className="min-w-0">
             <h2 className="text-[13.5px] font-bold text-[#0F172A] dark:text-[#F8FAFC] truncate">
@@ -315,7 +315,7 @@ export function DashboardView({
                   key={tx.id}
                   type="button"
                   onClick={() => onSelectTransaction(tx)}
-                  className="w-full min-h-[64px] px-3.5 py-3 text-left active:bg-[#F4F7F9] dark:active:bg-[#1C212B] transition-colors cursor-pointer space-y-2"
+                  className="w-full min-h-[64px] px-3.5 py-3 text-left hover:bg-[#F8FAFC] dark:hover:bg-[#1A202A] active:bg-[#F1F5F9] dark:active:bg-[#1F2633] transition-colors duration-150 cursor-pointer space-y-2"
                 >
                   <div className="flex items-center justify-between gap-2.5">
                     <div className="flex items-start gap-2.5 min-w-0">

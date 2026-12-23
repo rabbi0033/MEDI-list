@@ -110,7 +110,7 @@ export function MedicinesView({ onSelectMedicine }: MedicinesViewProps) {
         <button
           type="button"
           onClick={openCreate}
-          className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-2xl bg-[#0F766E] hover:bg-[#115E59] active:scale-95 text-white text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer"
+          className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-2xl bg-gradient-to-r from-[#0F766E] to-[#0B5D6B] hover:from-[#115E59] hover:to-[#0A4F5C] active:scale-95 text-white text-xs font-semibold shadow-sm shadow-[#0F766E]/25 transition-all whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Plus className="w-4 h-4" />
           {t.medicines.addMedicine}
@@ -139,7 +139,7 @@ export function MedicinesView({ onSelectMedicine }: MedicinesViewProps) {
           </button>
         </div>
       ) : (
-        <div className="bg-white dark:bg-[#151920] border border-[#E2E8F0] dark:border-[#232934] rounded-2xl overflow-hidden divide-y divide-[#EEF2F6] dark:divide-[#202631] shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+        <div className="bg-white dark:bg-[#151920] border border-[#E2E8F0]/90 dark:border-[#252C38] rounded-2xl overflow-hidden divide-y divide-[#EEF2F6] dark:divide-[#202631] shadow-[0_2px_10px_rgba(15,23,42,0.04)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.22)]">
           {filteredMedicines.map((med) => {
             const count =
               usageMap.get(med.id) ?? usageMap.get(med.normalizedName) ?? 0;
@@ -147,14 +147,14 @@ export function MedicinesView({ onSelectMedicine }: MedicinesViewProps) {
             return (
               <div
                 key={med.id}
-                className="px-3.5 py-2.5 flex items-center justify-between gap-2"
+                className="px-3.5 py-2.5 flex items-center justify-between gap-2 hover:bg-[#F8FAFC] dark:hover:bg-[#1A202A] transition-colors duration-150"
               >
                 <button
                   type="button"
                   onClick={() => onSelectMedicine(med.name)}
                   className="flex items-center gap-2.5 min-w-0 flex-1 text-left py-1 rounded-xl active:opacity-75 transition-opacity cursor-pointer"
                 >
-                  <div className="w-9 h-9 rounded-xl bg-[#0F766E]/10 dark:bg-[#2DD4BF]/15 text-[#0F766E] dark:text-[#2DD4BF] flex items-center justify-center shrink-0">
+                  <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#0F766E]/16 to-[#0B4F6C]/10 dark:from-[#2DD4BF]/20 dark:to-[#0F766E]/15 text-[#0F766E] dark:text-[#2DD4BF] flex items-center justify-center shrink-0">
                     <Pill className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">

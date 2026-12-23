@@ -20,6 +20,7 @@ import {
   validateTransactionInput,
 } from '../utils/validation';
 import { Modal } from './Modal';
+import { DatePickerField } from './DatePickerField';
 
 interface AddTransactionModalProps {
   open: boolean;
@@ -676,7 +677,7 @@ export function AddTransactionModal({
                 onClick={() => setType('received')}
                 className={`p-3 rounded-xl border text-left transition-all active:scale-[0.98] cursor-pointer ${
                   type === 'received'
-                    ? 'border-[#DC2626] bg-[#DC2626]/6 dark:bg-[#DC2626]/12 ring-1 ring-[#DC2626]/30'
+                    ? 'border-[#DC2626]/70 bg-gradient-to-br from-[#FEF2F2] via-white to-[#FFF1F2] dark:from-[#260D13] dark:via-[#151820] dark:to-[#1F0E14] ring-1 ring-[#DC2626]/25 shadow-xs'
                     : 'border-[#E2E8F0] dark:border-[#252C38] bg-white dark:bg-[#0B0E11]'
                 }`}
               >
@@ -702,7 +703,7 @@ export function AddTransactionModal({
                 onClick={() => setType('given')}
                 className={`p-3 rounded-xl border text-left transition-all active:scale-[0.98] cursor-pointer ${
                   type === 'given'
-                    ? 'border-[#059669] bg-[#059669]/6 dark:bg-[#059669]/12 ring-1 ring-[#059669]/30'
+                    ? 'border-[#059669]/70 bg-gradient-to-br from-[#F0FDF4] via-white to-[#ECFDF5] dark:from-[#07261E] dark:via-[#121922] dark:to-[#0A221B] ring-1 ring-[#059669]/25 shadow-xs'
                     : 'border-[#E2E8F0] dark:border-[#252C38] bg-white dark:bg-[#0B0E11]'
                 }`}
               >
@@ -1065,13 +1066,13 @@ export function AddTransactionModal({
               >
                 {t.transactions.dateLabel}
               </label>
-              <input
+              <DatePickerField
                 id="tx-date"
-                type="date"
-                required
                 value={transactionDate}
-                onChange={(e) => setTransactionDate(e.target.value)}
-                className="w-full min-h-[44px] px-2.5 py-2 rounded-xl border border-[#E2E8F0] dark:border-[#252C38] bg-white dark:bg-[#0B0E11] text-sm text-[#0F172A] dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/30 focus:border-[#0F766E]"
+                onChange={setTransactionDate}
+                language={language}
+                label={t.transactions.dateLabel}
+                className="bg-white dark:bg-[#0B0E11] border-[#E2E8F0] dark:border-[#252C38]"
               />
             </div>
           </div>
@@ -1110,7 +1111,7 @@ export function AddTransactionModal({
           <button
             type="submit"
             disabled={submitting}
-            className="min-h-[48px] px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-55 text-white text-sm font-semibold active:scale-95 transition-all cursor-pointer"
+            className="min-h-[48px] px-4 py-2 rounded-xl bg-gradient-to-r from-[#0F766E] to-[#0B5D6B] hover:from-[#115E59] hover:to-[#0A4F5C] disabled:opacity-55 text-white text-sm font-semibold shadow-md shadow-[#0F766E]/25 active:scale-95 transition-all cursor-pointer"
           >
             {submitting ? t.transactions.saving : t.transactions.saveTransaction}
           </button>

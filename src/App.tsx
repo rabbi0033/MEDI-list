@@ -5,6 +5,7 @@ import {
   Building2,
   CheckCircle2,
   CloudOff,
+  Download,
   Languages,
   LayoutDashboard,
   Moon,
@@ -25,9 +26,12 @@ import { TransactionsView } from './components/TransactionsView';
 import { SettingsView } from './components/SettingsView';
 import { AddTransactionModal } from './components/AddTransactionModal';
 import { TransactionDetailModal } from './components/TransactionDetailModal';
+import { InstallHubModal } from './components/InstallHubModal';
 import { BrandLogo, PhoneFrame } from './components/PhoneFrame';
+import { usePWAInstall } from './hooks/usePWAInstall';
 import {
   hideAndroidSplash,
+  isNativeAndroid,
   registerAndroidBackHandler,
   syncAndroidStatusBar,
 } from './lib/androidBridge';
@@ -68,7 +72,20 @@ function AppShell() {
   const [detailTransactionId, setDetailTransactionId] = useState<string | null>(null);
   const [openAddPharmacySignal, setOpenAddPharmacySignal] = useState(0);
   const [txFilterPreset, setTxFilterPreset] = useState<TransactionFilterPreset | null>(null);
+  const [installHubOpen, setInstallHubOpen] = useState(false);
   const scrollContainerRef = useRef<HTMLElement | null>(null);
+  const { isInstallable, isInstalled, install: triggerPwaInstall } = usePWAInstall();
+
+  const canShowInstall = !isNativeAndroid() && !isInstalled;
+  const installButtonLabel = language === 'bn' ? 'ইনস্টল' : 'Install';
+
+  const handleMobileInstallClick = async () => {
+    if (isInstallable) {
+      const accepted = await triggerPwaInstall();
+      if (accepted) return;
+    }
+    setInstallHubOpen(true);
+  };
 
   // Hide native Android splash screen once auth state resolves
   useEffect(() => {
@@ -100,6 +117,10 @@ function AppShell() {
   useEffect(() => {
     let cleanup = () => {};
     void registerAndroidBackHandler(() => {
+      if (installHubOpen) {
+        setInstallHubOpen(false);
+        return true;
+      }
       if (detailTransactionId) {
         setDetailTransactionId(null);
         return true;
@@ -122,7 +143,7 @@ function AppShell() {
       cleanup = fn;
     });
     return () => cleanup();
-  }, [detailTransactionId, addTxModalOpen, selectedPharmacyId, activeTab]);
+  }, [installHubOpen, detailTransactionId, addTxModalOpen, selectedPharmacyId, activeTab]);
 
   if (!authReady) {
     return (
@@ -139,8 +160,13 @@ function AppShell() {
 
   if (!isSampleMode && (!user || !isAuthorized)) {
     return (
-      <PhoneFrame>
+      <PhoneFrame
+        showPreviewInstall={canShowInstall}
+        onOpenInstall={() => setInstallHubOpen(true)}
+        installLabel={installButtonLabel}
+      >
         <AuthGate />
+        <InstallHubModal open={installHubOpen} onClose={() => setInstallHubOpen(false)} />
       </PhoneFrame>
     );
   }
@@ -215,7 +241,11 @@ function AppShell() {
   const viewKey = `${activeTab}-${selectedPharmacyId ?? 'root'}`;
 
   return (
-    <PhoneFrame>
+    <PhoneFrame
+      showPreviewInstall={canShowInstall}
+      onOpenInstall={() => setInstallHubOpen(true)}
+      installLabel={installButtonLabel}
+    >
       {/* Compact Native App Top Bar (52px) */}
       <header className="shrink-0 z-30 pt-safe sm:pt-0 bg-white/95 dark:bg-[#151920]/95 backdrop-blur-md border-b border-[#E2E8F0] dark:border-[#232934]">
         <div className="h-[52px] px-4 flex items-center justify-between gap-2">
@@ -243,6 +273,17 @@ function AppShell() {
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            {canShowInstall && (
+              <button
+                type="button"
+                data-testid="mobile-install-btn"
+                onClick={() => void handleMobileInstallClick()}
+                aria-label={language === 'bn' ? 'ফোনে অ্যাপ ইনস্টল করুন' : 'Install app on phone'}
+                className="sm:hidden min-w-[44px] min-h-[44px] rounded-xl border border-[#0F766E]/30 dark:border-[#2DD4BF]/30 bg-[#0F766E]/10 dark:bg-[#2DD4BF]/12 text-[#0F766E] dark:text-[#2DD4BF] flex items-center justify-center active:scale-95 transition-all cursor-pointer"
+              >
+                <Download className="w-4 h-4" strokeWidth={2.2} />
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -359,7 +400,9 @@ function AppShell() {
                 filterPreset={txFilterPreset}
               />
             )}
-            {activeTab === 'settings' && <SettingsView />}
+            {activeTab === 'settings' && (
+              <SettingsView onOpenInstallHub={() => setInstallHubOpen(true)} />
+            )}
           </div>
         )}
       </main>
@@ -371,7 +414,7 @@ function AppShell() {
             type="button"
             onClick={() => handleOpenAddTransaction(selectedPharmacyId ?? undefined)}
             aria-label={t.nav.addTransaction}
-            className="pointer-events-auto animate-fab-enter h-12 px-4 rounded-2xl bg-[#0F766E] hover:bg-[#115E59] active:scale-[0.94] text-white shadow-lg shadow-[#0F766E]/30 inline-flex items-center gap-1.5 text-[13px] font-semibold transition-all duration-150 cursor-pointer"
+            className="pointer-events-auto animate-fab-enter h-12 px-4 rounded-2xl bg-gradient-to-r from-[#0F766E] to-[#0B5D6B] hover:from-[#115E59] hover:to-[#0A4F5C] active:scale-[0.94] text-white shadow-[0_10px_24px_rgba(15,118,110,0.34)] inline-flex items-center gap-1.5 text-[13px] font-semibold transition-all duration-150 cursor-pointer"
           >
             <Plus className="w-[18px] h-[18px] shrink-0" strokeWidth={2.5} />
             <span>{t.nav.quickAdd}</span>
@@ -433,6 +476,8 @@ function AppShell() {
         transactionId={detailTransactionId}
         onClose={() => setDetailTransactionId(null)}
       />
+
+      <InstallHubModal open={installHubOpen} onClose={() => setInstallHubOpen(false)} />
 
       {/* Mobile Toast Notification (scoped inside phone viewport) */}
       {toast && (

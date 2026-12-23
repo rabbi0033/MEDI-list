@@ -147,10 +147,43 @@
   }
 }
 
+@keyframes sheetSpring {
+  0% {
+    opacity: 0;
+    transform: translateY(44px) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes calendarSwap {
+  from {
+    opacity: 0;
+    transform: translateY(5px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes cardRise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 @keyframes fabEnter {
   from {
     opacity: 0;
-    transform: translateY(12px) scale(0.92);
+    transform: translateY(14px) scale(0.9);
   }
   to {
     opacity: 1;
@@ -161,7 +194,7 @@
 @keyframes toastEnter {
   from {
     opacity: 0;
-    transform: translateY(-12px) scale(0.96);
+    transform: translateY(-14px) scale(0.95);
   }
   to {
     opacity: 1;
@@ -170,31 +203,55 @@
 }
 
 .animate-modal-enter {
-  animation: modalEnter 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: modalEnter 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .animate-sheet-enter {
-  animation: sheetEnter 250ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: sheetEnter 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-sheet-spring {
+  animation: sheetSpring 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-calendar-swap {
+  animation: calendarSwap 190ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .animate-view-enter {
-  animation: viewEnter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: viewEnter 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .animate-fade-in {
-  animation: fadeInFast 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: fadeInFast 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .animate-panel-expand {
-  animation: panelExpand 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: panelExpand 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .animate-fab-enter {
-  animation: fabEnter 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: fabEnter 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .animate-toast-enter {
-  animation: toastEnter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: toastEnter 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-stagger-1 {
+  animation: cardRise 300ms cubic-bezier(0.16, 1, 0.3, 1) 20ms both;
+}
+
+.animate-stagger-2 {
+  animation: cardRise 320ms cubic-bezier(0.16, 1, 0.3, 1) 65ms both;
+}
+
+.animate-stagger-3 {
+  animation: cardRise 340ms cubic-bezier(0.16, 1, 0.3, 1) 110ms both;
+}
+
+.animate-stagger-4 {
+  animation: cardRise 360ms cubic-bezier(0.16, 1, 0.3, 1) 155ms both;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -203,11 +260,17 @@
   }
   .animate-modal-enter,
   .animate-sheet-enter,
+  .animate-sheet-spring,
+  .animate-calendar-swap,
   .animate-view-enter,
   .animate-fade-in,
   .animate-panel-expand,
   .animate-fab-enter,
-  .animate-toast-enter {
+  .animate-toast-enter,
+  .animate-stagger-1,
+  .animate-stagger-2,
+  .animate-stagger-3,
+  .animate-stagger-4 {
     animation: none !important;
   }
 }

@@ -23,6 +23,7 @@ import type {
 } from '../types/ledger';
 import type { TransactionFilterPreset } from '../App';
 import { filterTransactions } from '../utils/accounting';
+import { DatePickerField } from './DatePickerField';
 
 interface TransactionsViewProps {
   onOpenAddTransaction: () => void;
@@ -82,6 +83,20 @@ export function TransactionsView({
   ].filter(Boolean).length;
 
   const hasAnyFilter = filters.search !== '' || activeFilterCount > 0;
+
+  const filteredStats = useMemo(() => {
+    let receivableRemaining = 0;
+    let payableRemaining = 0;
+    for (const tx of filtered) {
+      if (tx.totalAmount === null) continue;
+      if (tx.type === 'given') receivableRemaining += tx.remainingAmount;
+      else payableRemaining += tx.remainingAmount;
+    }
+    return {
+      receivableRemaining: Math.round(receivableRemaining * 100) / 100,
+      payableRemaining: Math.round(payableRemaining * 100) / 100,
+    };
+  }, [filtered]);
 
   const resetFilters = () => {
     setFilters({
@@ -207,12 +222,15 @@ export function TransactionsView({
                 >
                   {t.transactions.filterDateFrom}
                 </label>
-                <input
+                <DatePickerField
                   id="filter-date-from"
-                  type="date"
                   value={filters.dateFrom}
-                  onChange={(e) => setFilters((f) => ({ ...f, dateFrom: e.target.value }))}
-                  className="w-full min-h-[40px] px-2.5 py-1.5 rounded-xl border border-[#E2E8F0] dark:border-[#232934] bg-[#F8FAFC] dark:bg-[#0B0E11] text-xs text-[#0F172A] dark:text-[#F8FAFC]"
+                  onChange={(val) => setFilters((f) => ({ ...f, dateFrom: val }))}
+                  language={language}
+                  label={t.transactions.filterDateFrom}
+                  placeholder={t.transactions.filterDateFrom}
+                  clearable
+                  compact
                 />
               </div>
               <div className="space-y-1">
@@ -222,12 +240,15 @@ export function TransactionsView({
                 >
                   {t.transactions.filterDateTo}
                 </label>
-                <input
+                <DatePickerField
                   id="filter-date-to"
-                  type="date"
                   value={filters.dateTo}
-                  onChange={(e) => setFilters((f) => ({ ...f, dateTo: e.target.value }))}
-                  className="w-full min-h-[40px] px-2.5 py-1.5 rounded-xl border border-[#E2E8F0] dark:border-[#232934] bg-[#F8FAFC] dark:bg-[#0B0E11] text-xs text-[#0F172A] dark:text-[#F8FAFC]"
+                  onChange={(val) => setFilters((f) => ({ ...f, dateTo: val }))}
+                  language={language}
+                  label={t.transactions.filterDateTo}
+                  placeholder={t.transactions.filterDateTo}
+                  clearable
+                  compact
                 />
               </div>
             </div>
@@ -254,12 +275,38 @@ export function TransactionsView({
         )}
       </section>
 
-      {/* Results Count Strip */}
-      <div className="flex items-center justify-between px-1 text-[11.5px] text-[#64748B] dark:text-[#94A3B8]">
-        <span className="tabular-nums font-medium">
-          {formatQuantity(filtered.length, language)} {t.pharmacies.transactionsCount}
-        </span>
-        {hasAnyFilter && !filtersOpen && (
+      {/* Compact Live Filtered Totals Strip (when records match) */}
+      {filtered.length > 0 && (
+        <div className="bg-gradient-to-r from-[#F0FDFA]/90 via-white to-[#F8FAFC] dark:from-[#0C2224]/70 dark:via-[#151920] dark:to-[#151920] border border-[#0F766E]/20 dark:border-[#2DD4BF]/20 rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-[11.5px] shadow-[0_2px_8px_rgba(15,23,42,0.03)]">
+          <div className="flex items-center gap-3 min-w-0 tabular-nums">
+            <span className="font-semibold text-[#0F172A] dark:text-[#F8FAFC] shrink-0">
+              {formatQuantity(filtered.length, language)} {t.pharmacies.transactionsCount}
+            </span>
+            <span className="text-[#CBD5E1] dark:text-[#334155]" aria-hidden="true">
+              |
+            </span>
+            <span className="text-[#059669] dark:text-[#34D399] font-semibold truncate">
+              +{formatMoney(filteredStats.receivableRemaining, currencySymbol, language)}
+            </span>
+            <span className="text-[#DC2626] dark:text-[#FB7185] font-semibold truncate">
+              -{formatMoney(filteredStats.payableRemaining, currencySymbol, language)}
+            </span>
+          </div>
+          {hasAnyFilter && !filtersOpen && (
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="inline-flex items-center gap-1 font-semibold text-[#0F766E] dark:text-[#2DD4BF] shrink-0 cursor-pointer"
+            >
+              <RotateCcw className="w-3 h-3" />
+              {t.transactions.clearFilters}
+            </button>
+          )}
+        </div>
+      )}
+
+      {filtered.length === 0 && hasAnyFilter && !filtersOpen && (
+        <div className="flex items-center justify-end px-1 text-[11.5px]">
           <button
             type="button"
             onClick={resetFilters}
@@ -268,12 +315,12 @@ export function TransactionsView({
             <RotateCcw className="w-3 h-3" />
             {t.transactions.clearFilters}
           </button>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* 100% Phone-Native Ledger Cards */}
       {filtered.length === 0 ? (
-        <div className="bg-white dark:bg-[#151920] border border-[#E2E8F0] dark:border-[#232934] rounded-2xl p-8 text-center space-y-3">
+        <div className="bg-white dark:bg-[#151920] border border-[#E2E8F0]/90 dark:border-[#252C38] rounded-2xl p-8 text-center space-y-3 shadow-[0_2px_10px_rgba(15,23,42,0.04)]">
           <div className="w-11 h-11 rounded-xl bg-[#F1F5F9] dark:bg-[#222833] text-[#64748B] mx-auto flex items-center justify-center">
             <ReceiptText className="w-5 h-5" />
           </div>
@@ -287,7 +334,7 @@ export function TransactionsView({
           </div>
         </div>
       ) : (
-        <div className="bg-white dark:bg-[#151920] border border-[#E2E8F0] dark:border-[#232934] rounded-2xl overflow-hidden divide-y divide-[#EEF2F6] dark:divide-[#202631] shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+        <div className="bg-white dark:bg-[#151920] border border-[#E2E8F0]/90 dark:border-[#252C38] rounded-2xl overflow-hidden divide-y divide-[#EEF2F6] dark:divide-[#202631] shadow-[0_2px_10px_rgba(15,23,42,0.04)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.22)]">
           {filtered.map((tx) => {
             const isGiven = tx.type === 'given';
             const progressPct =
@@ -300,7 +347,7 @@ export function TransactionsView({
                 key={tx.id}
                 type="button"
                 onClick={() => onSelectTransaction(tx)}
-                className="w-full px-3.5 py-3.5 text-left space-y-2 active:bg-[#F4F7F9] dark:active:bg-[#1C212B] transition-colors cursor-pointer"
+                className="w-full px-3.5 py-3.5 text-left space-y-2 hover:bg-[#F8FAFC] dark:hover:bg-[#1A202A] active:bg-[#F1F5F9] dark:active:bg-[#1F2633] transition-colors duration-150 cursor-pointer"
               >
                 <div className="flex items-start justify-between gap-2.5">
                   <div className="flex items-start gap-2.5 min-w-0">

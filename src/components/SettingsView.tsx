@@ -45,7 +45,11 @@ function triggerDownload(filename: string, content: string, mimeType: string) {
   URL.revokeObjectURL(url);
 }
 
-export function SettingsView() {
+interface SettingsViewProps {
+  onOpenInstallHub?: () => void;
+}
+
+export function SettingsView({ onOpenInstallHub }: SettingsViewProps) {
   const {
     t,
     language,
@@ -215,9 +219,9 @@ export function SettingsView() {
 
       {/* Install MEDI list on Phone (PWA — hidden when already installed or inside native Android APK) */}
       {!isInstalled && !isNativeAndroid() && (
-        <section className="bg-white dark:bg-[#151920] border border-[#0F766E]/25 dark:border-[#2DD4BF]/25 rounded-2xl p-4 space-y-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+        <section className="bg-gradient-to-br from-[#F0FDFA] via-white to-[#ECFEFF]/55 dark:from-[#0B2324]/85 dark:via-[#151920] dark:to-[#151920] border border-[#0F766E]/25 dark:border-[#2DD4BF]/25 rounded-2xl p-4 space-y-3 shadow-[0_4px_14px_rgba(15,118,110,0.08)] dark:shadow-[0_4px_16px_rgba(0,0,0,0.28)] animate-stagger-1">
           <div className="flex items-start gap-3">
-            <div className="w-9 h-9 rounded-xl bg-[#0F766E]/10 dark:bg-[#2DD4BF]/15 text-[#0F766E] dark:text-[#2DD4BF] flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#0F766E]/18 to-[#0B4F6C]/12 dark:from-[#2DD4BF]/22 dark:to-[#0F766E]/15 text-[#0F766E] dark:text-[#2DD4BF] flex items-center justify-center shrink-0">
               <Smartphone className="w-5 h-5" />
             </div>
             <div className="space-y-0.5 min-w-0">
@@ -231,12 +235,12 @@ export function SettingsView() {
               </p>
             </div>
           </div>
-          <PWAInstallButton />
+          <PWAInstallButton onOpenHub={onOpenInstallHub} />
         </section>
       )}
 
       {/* Language, Theme & Currency */}
-      <section className="bg-white dark:bg-[#151920] border border-[#E2E8F0] dark:border-[#232934] rounded-2xl divide-y divide-[#EEF2F6] dark:divide-[#202631]">
+      <section className="bg-white dark:bg-[#151920] border border-[#E2E8F0]/90 dark:border-[#252C38] rounded-2xl divide-y divide-[#EEF2F6] dark:divide-[#202631] shadow-[0_2px_10px_rgba(15,23,42,0.04)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.22)] animate-stagger-2">
         {/* Language */}
         <div className="p-4 space-y-2.5">
           <div className="space-y-0.5">

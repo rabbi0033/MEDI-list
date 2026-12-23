@@ -729,6 +729,12 @@ export function formatQuantity(quantity: number, lang: AppLanguage): string {
   }).format(quantity);
 }
 
+const BANGLA_DIGITS = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
+
+export function toBanglaDigits(input: string): string {
+  return input.replace(/[0-9]/g, (d) => BANGLA_DIGITS[Number(d)] ?? d);
+}
+
 export function formatDateDisplay(dateStr: string, lang: AppLanguage): string {
   if (!dateStr) return '';
   const parts = dateStr.split('-').map(Number);
