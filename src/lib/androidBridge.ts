@@ -15,15 +15,15 @@ export function isNativeAndroid(): boolean {
 }
 
 /**
- * Keeps the Android system status bar color and icon contrast aligned with app Light/Dark mode.
+ * Keeps Android in true immersive full-screen mode while matching transient status bar icon contrast to Light/Dark theme.
  */
 export async function syncAndroidStatusBar(isDark: boolean): Promise<void> {
   if (!isNativeAndroid()) return;
   try {
-    await StatusBar.setOverlaysWebView({ overlay: false });
-    await StatusBar.setBackgroundColor({ color: isDark ? '#151920' : '#FFFFFF' });
+    await StatusBar.setOverlaysWebView({ overlay: true });
     // In Capacitor StatusBar: Style.Dark = light icons for dark backgrounds; Style.Light = dark icons for light backgrounds.
     await StatusBar.setStyle({ style: isDark ? Style.Dark : Style.Light });
+    await StatusBar.hide();
   } catch {
     // Ignore on unsupported Android versions or browser runtime
   }

@@ -72,11 +72,11 @@
 }
 
 .pt-safe {
-  padding-top: env(safe-area-inset-top, 0px);
+  padding-top: max(var(--android-cutout-top, 0px), env(safe-area-inset-top, 0px));
 }
 
 .pb-safe {
-  padding-bottom: max(0.4rem, env(safe-area-inset-bottom, 0px));
+  padding-bottom: max(0.35rem, env(safe-area-inset-bottom, 0px));
 }
 
 .no-scrollbar::-webkit-scrollbar,
