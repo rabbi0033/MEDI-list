@@ -8,9 +8,15 @@ import { Modal } from './Modal';
 
 interface MedicinesViewProps {
   onSelectMedicine: (medicineName: string) => void;
+  openAddMedicineSignal?: number;
+  onConsumeAddMedicineSignal?: () => void;
 }
 
-export function MedicinesView({ onSelectMedicine }: MedicinesViewProps) {
+export function MedicinesView({
+  onSelectMedicine,
+  openAddMedicineSignal = 0,
+  onConsumeAddMedicineSignal,
+}: MedicinesViewProps) {
   const {
     t,
     language,
@@ -51,6 +57,14 @@ export function MedicinesView({ onSelectMedicine }: MedicinesViewProps) {
     setError(null);
     setModalOpen(true);
   };
+
+  React.useEffect(() => {
+    if (openAddMedicineSignal > 0) {
+      openCreate();
+      onConsumeAddMedicineSignal?.();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openAddMedicineSignal]);
 
   const openEdit = (med: MedicineRecord) => {
     setEditing(med);

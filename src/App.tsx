@@ -71,6 +71,7 @@ function AppShell() {
   );
   const [detailTransactionId, setDetailTransactionId] = useState<string | null>(null);
   const [openAddPharmacySignal, setOpenAddPharmacySignal] = useState(0);
+  const [openAddMedicineSignal, setOpenAddMedicineSignal] = useState(0);
   const [txFilterPreset, setTxFilterPreset] = useState<TransactionFilterPreset | null>(null);
   const [installHubOpen, setInstallHubOpen] = useState(false);
   const scrollContainerRef = useRef<HTMLElement | null>(null);
@@ -186,6 +187,8 @@ function AppShell() {
   const handleTabChange = (tab: NavTab) => {
     setActiveTab(tab);
     setSelectedPharmacyId(null);
+    setOpenAddPharmacySignal(0);
+    setOpenAddMedicineSignal(0);
     scrollToTop();
   };
 
@@ -238,6 +241,24 @@ function AppShell() {
       : navItems.find((item) => item.id === activeTab)?.label ?? t.app.name;
 
   const showFloatingAdd = activeTab !== 'settings';
+  const floatingAction =
+    activeTab === 'pharmacies'
+      ? {
+          label: t.pharmacies.addPharmacy,
+          ariaLabel: t.pharmacies.addPharmacy,
+          onClick: () => setOpenAddPharmacySignal((n) => n + 1),
+        }
+      : activeTab === 'medicines'
+        ? {
+            label: t.medicines.addMedicine,
+            ariaLabel: t.medicines.addMedicine,
+            onClick: () => setOpenAddMedicineSignal((n) => n + 1),
+          }
+        : {
+            label: t.nav.quickAdd,
+            ariaLabel: t.nav.addTransaction,
+            onClick: () => handleOpenAddTransaction(),
+          };
   const viewKey = `${activeTab}-${selectedPharmacyId ?? 'root'}`;
 
   return (
@@ -388,10 +409,15 @@ function AppShell() {
                 onOpenAddTransaction={(phId) => handleOpenAddTransaction(phId)}
                 onSelectTransaction={handleSelectTransaction}
                 openAddPharmacySignal={openAddPharmacySignal}
+                onConsumeAddPharmacySignal={() => setOpenAddPharmacySignal(0)}
               />
             )}
             {activeTab === 'medicines' && (
-              <MedicinesView onSelectMedicine={handleOpenMedicineTransactions} />
+              <MedicinesView
+                onSelectMedicine={handleOpenMedicineTransactions}
+                openAddMedicineSignal={openAddMedicineSignal}
+                onConsumeAddMedicineSignal={() => setOpenAddMedicineSignal(0)}
+              />
             )}
             {activeTab === 'transactions' && (
               <TransactionsView
@@ -407,17 +433,18 @@ function AppShell() {
         )}
       </main>
 
-      {/* Thumb-Zone Floating Primary Action Button (scoped inside phone viewport) */}
+      {/* Thumb-Zone Floating Primary Action Button (contextual per active tab) */}
       {showFloatingAdd && (
         <div className="pointer-events-none absolute bottom-[76px] right-3.5 z-30">
           <button
             type="button"
-            onClick={() => handleOpenAddTransaction(selectedPharmacyId ?? undefined)}
-            aria-label={t.nav.addTransaction}
+            data-testid="floating-action-btn"
+            onClick={floatingAction.onClick}
+            aria-label={floatingAction.ariaLabel}
             className="pointer-events-auto animate-fab-enter h-12 px-4 rounded-2xl bg-gradient-to-r from-[#0F766E] to-[#0B5D6B] hover:from-[#115E59] hover:to-[#0A4F5C] active:scale-[0.94] text-white shadow-[0_10px_24px_rgba(15,118,110,0.34)] inline-flex items-center gap-1.5 text-[13px] font-semibold transition-all duration-150 cursor-pointer"
           >
             <Plus className="w-[18px] h-[18px] shrink-0" strokeWidth={2.5} />
-            <span>{t.nav.quickAdd}</span>
+            <span>{floatingAction.label}</span>
           </button>
         </div>
       )}

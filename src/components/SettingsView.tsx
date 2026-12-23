@@ -1,13 +1,16 @@
 import React, { useRef, useState } from 'react';
 import {
+  ChevronDown,
   Cloud,
-  Download,
+  Coins,
+  Database,
   FileJson,
   FileSpreadsheet,
   Languages,
   LogOut,
   Monitor,
   Moon,
+  Palette,
   ShieldCheck,
   Smartphone,
   Sun,
@@ -78,6 +81,7 @@ export function SettingsView({ onOpenInstallHub }: SettingsViewProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [restoreValidation, setRestoreValidation] = useState<BackupValidationResult | null>(null);
   const [restoring, setRestoring] = useState(false);
+  const [cloudDetailsOpen, setCloudDetailsOpen] = useState(false);
 
   const exportTransactionsCsv = () => {
     const headers = [
@@ -213,25 +217,59 @@ export function SettingsView({ onOpenInstallHub }: SettingsViewProps) {
             ? t.sync.sample
             : t.sync.error;
 
+  const syncDotClass =
+    syncStatus === 'synced'
+      ? 'bg-[#059669] dark:bg-[#34D399]'
+      : syncStatus === 'syncing' || syncStatus === 'sample'
+        ? 'bg-[#0F766E] dark:bg-[#2DD4BF]'
+        : syncStatus === 'offline'
+          ? 'bg-[#D97706] dark:bg-[#FBBF24]'
+          : 'bg-[#DC2626] dark:bg-[#FB7185]';
+
+  const accountDisplay = isSampleMode ? t.sync.sample : user?.email || '—';
+  const accountInitial = (isSampleMode ? 'M' : user?.email?.[0] || 'M').toUpperCase();
+  const activeCurrency = SUPPORTED_CURRENCIES.find((c) => c.code === currencyCode);
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 pb-2">
       <h1 className="sr-only">{t.settings.title}</h1>
 
-      {/* Install MEDI list on Phone (PWA — hidden when already installed or inside native Android APK) */}
-      {!isInstalled && !isNativeAndroid() && (
-        <section className="bg-gradient-to-br from-[#F0FDFA] via-white to-[#ECFEFF]/55 dark:from-[#0B2324]/85 dark:via-[#151920] dark:to-[#151920] border border-[#0F766E]/25 dark:border-[#2DD4BF]/25 rounded-2xl p-4 space-y-3 shadow-[0_4px_14px_rgba(15,118,110,0.08)] dark:shadow-[0_4px_16px_rgba(0,0,0,0.28)] animate-stagger-1">
-          <div className="flex items-start gap-3">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#0F766E]/18 to-[#0B4F6C]/12 dark:from-[#2DD4BF]/22 dark:to-[#0F766E]/15 text-[#0F766E] dark:text-[#2DD4BF] flex items-center justify-center shrink-0">
-              <Smartphone className="w-5 h-5" />
+      {/* 1. Native Mobile Owner & Sync Profile Card */}
+      <section className="bg-gradient-to-br from-[#F0FDFA] via-white to-[#ECFEFF]/55 dark:from-[#0B2324]/85 dark:via-[#151920] dark:to-[#121922] border border-[#0F766E]/22 dark:border-[#2DD4BF]/22 rounded-2xl p-3.5 shadow-[0_4px_14px_rgba(15,118,110,0.08)] dark:shadow-[0_4px_16px_rgba(0,0,0,0.28)] animate-stagger-1">
+        <div className="flex items-center gap-3">
+          <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#0F766E] to-[#0B4F6C] text-white font-bold text-base flex items-center justify-center shrink-0 shadow-sm shadow-[#0F766E]/25">
+            {accountInitial}
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="text-[11px] font-medium text-[#64748B] dark:text-[#94A3B8]">
+              {t.settings.signedInAs}
+            </p>
+            <p className="text-[13.5px] font-bold text-[#0F172A] dark:text-[#F8FAFC] truncate">
+              {accountDisplay}
+            </p>
+            <div className="mt-1 inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#0F766E] dark:text-[#2DD4BF]">
+              <span className={`w-2 h-2 rounded-full shrink-0 ${syncDotClass}`} />
+              <span className="truncate">{syncLabel}</span>
             </div>
-            <div className="space-y-0.5 min-w-0">
-              <h2 className="text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC]">
-                {language === 'bn' ? 'ফোনে অ্যাপ হিসেবে ইনস্টল করুন' : 'Install MEDI list App'}
+          </div>
+        </div>
+      </section>
+
+      {/* 2. Compact Install App Banner (only in Web/Browser mode) */}
+      {!isInstalled && !isNativeAndroid() && (
+        <section className="bg-gradient-to-r from-[#F0FDFA] via-white to-[#F0F9FF] dark:from-[#0B2224]/75 dark:via-[#151920] dark:to-[#111D27]/75 border border-[#0F766E]/20 dark:border-[#2DD4BF]/20 rounded-2xl p-3.5 space-y-2.5 shadow-[0_2px_10px_rgba(15,118,110,0.06)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.22)] animate-stagger-1">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#0F766E]/18 to-[#0B4F6C]/12 dark:from-[#2DD4BF]/20 dark:to-[#0F766E]/15 text-[#0F766E] dark:text-[#2DD4BF] flex items-center justify-center shrink-0">
+              <Smartphone className="w-[18px] h-[18px]" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <h2 className="text-[13.5px] font-bold text-[#0F172A] dark:text-[#F8FAFC] leading-tight">
+                {language === 'bn' ? 'ফোনে অ্যাপ ইনস্টল করুন' : 'Install on Your Phone'}
               </h2>
-              <p className="text-xs text-[#64748B] dark:text-[#94A3B8] leading-snug">
+              <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] leading-snug mt-0.5">
                 {language === 'bn'
-                  ? 'হোম স্ক্রিনে যোগ করুন এবং অফলাইনেও দ্রুত পূর্ণ-স্ক্রিন অ্যাপ হিসেবে ব্যবহার করুন।'
-                  : 'Add to your home screen for full-screen mobile access and instant launch.'}
+                  ? 'হোম স্ক্রিন, QR স্ক্যান অথবা সরাসরি Android APK'
+                  : 'Home screen, QR scan, or Android APK'}
               </p>
             </div>
           </div>
@@ -239,161 +277,223 @@ export function SettingsView({ onOpenInstallHub }: SettingsViewProps) {
         </section>
       )}
 
-      {/* Language, Theme & Currency */}
-      <section className="bg-white dark:bg-[#151920] border border-[#E2E8F0]/90 dark:border-[#252C38] rounded-2xl divide-y divide-[#EEF2F6] dark:divide-[#202631] shadow-[0_2px_10px_rgba(15,23,42,0.04)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.22)] animate-stagger-2">
-        {/* Language */}
-        <div className="p-4 space-y-2.5">
-          <div className="space-y-0.5">
-            <h2 className="text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC] inline-flex items-center gap-2">
-              <Languages className="w-4 h-4 text-[#0F766E] dark:text-[#2DD4BF]" />
-              {t.settings.languageTitle}
-            </h2>
-            <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
-              {t.settings.languageDesc}
-            </p>
-          </div>
-          <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#F1F5F9] dark:bg-[#0B0E11]">
-            {(
-              [
-                { id: 'en', label: t.settings.english },
-                { id: 'bn', label: t.settings.bangla },
-              ] as Array<{ id: AppLanguage; label: string }>
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => void setLanguage(opt.id)}
-                className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                  language === opt.id
-                    ? 'bg-white dark:bg-[#151920] text-[#0F766E] dark:text-[#2DD4BF] shadow-xs'
-                    : 'text-[#64748B] dark:text-[#94A3B8]'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-        </div>
+      {/* 3. Mobile Preferences Group (Language, Appearance, Currency) */}
+      <div className="space-y-2 animate-stagger-2">
+        <p className="px-1 text-[11px] font-bold uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8]">
+          {language === 'bn' ? 'অ্যাপের পছন্দসমূহ' : 'Preferences'}
+        </p>
 
-        {/* Theme */}
-        <div className="p-4 space-y-2.5">
-          <div className="space-y-0.5">
-            <h2 className="text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC]">
-              {t.settings.themeTitle}
-            </h2>
-            <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
-              {t.settings.themeDesc}
-            </p>
-          </div>
-          <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#F1F5F9] dark:bg-[#0B0E11]">
-            {(
-              [
-                { id: 'light', label: t.settings.themeLight, icon: Sun },
-                { id: 'dark', label: t.settings.themeDark, icon: Moon },
-                { id: 'system', label: t.settings.themeSystem, icon: Monitor },
-              ] as Array<{ id: AppTheme; label: string; icon: typeof Sun }>
-            ).map((opt) => {
-              const Icon = opt.icon;
-              return (
+        <section className="bg-white dark:bg-[#151920] border border-[#E2E8F0]/90 dark:border-[#252C38] rounded-2xl divide-y divide-[#EEF2F6] dark:divide-[#202631] shadow-[0_2px_10px_rgba(15,23,42,0.04)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.22)]">
+          {/* Language */}
+          <div className="p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-[13px] font-bold text-[#0F172A] dark:text-[#F8FAFC] inline-flex items-center gap-2">
+                <span className="w-7 h-7 rounded-lg bg-[#0F766E]/10 dark:bg-[#2DD4BF]/15 text-[#0F766E] dark:text-[#2DD4BF] flex items-center justify-center shrink-0">
+                  <Languages className="w-3.5 h-3.5" />
+                </span>
+                {t.settings.languageTitle}
+              </h2>
+              <span className="text-[11px] font-medium text-[#64748B] dark:text-[#94A3B8]">
+                {language === 'bn' ? 'বাংলা' : 'English'}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#F1F5F9] dark:bg-[#0B0E11]">
+              {(
+                [
+                  { id: 'en', label: t.settings.english },
+                  { id: 'bn', label: t.settings.bangla },
+                ] as Array<{ id: AppLanguage; label: string }>
+              ).map((opt) => (
                 <button
                   key={opt.id}
                   type="button"
-                  onClick={() => void setTheme(opt.id)}
-                  className={`min-h-[38px] px-2 py-1.5 rounded-lg text-[11.5px] font-semibold transition-all inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer ${
-                    theme === opt.id
-                      ? 'bg-white dark:bg-[#151920] text-[#0F766E] dark:text-[#2DD4BF] shadow-xs'
+                  onClick={() => void setLanguage(opt.id)}
+                  className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-semibold active:scale-[0.98] transition-all cursor-pointer ${
+                    language === opt.id
+                      ? 'bg-white dark:bg-[#1B222D] text-[#0F766E] dark:text-[#2DD4BF] shadow-xs'
                       : 'text-[#64748B] dark:text-[#94A3B8]'
                   }`}
                 >
-                  <Icon className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">{opt.label}</span>
+                  {opt.label}
                 </button>
-              );
-            })}
+              ))}
+            </div>
           </div>
-        </div>
 
-        {/* Currency Display */}
-        <div className="p-4 space-y-2.5">
-          <div className="space-y-0.5">
-            <label
-              htmlFor="currency-select"
-              className="block text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC]"
+          {/* Theme */}
+          <div className="p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-[13px] font-bold text-[#0F172A] dark:text-[#F8FAFC] inline-flex items-center gap-2">
+                <span className="w-7 h-7 rounded-lg bg-[#0F766E]/10 dark:bg-[#2DD4BF]/15 text-[#0F766E] dark:text-[#2DD4BF] flex items-center justify-center shrink-0">
+                  <Palette className="w-3.5 h-3.5" />
+                </span>
+                {t.settings.themeTitle}
+              </h2>
+              <span className="text-[11px] font-medium text-[#64748B] dark:text-[#94A3B8]">
+                {theme === 'light'
+                  ? t.settings.themeLight
+                  : theme === 'dark'
+                    ? t.settings.themeDark
+                    : t.settings.themeSystem}
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#F1F5F9] dark:bg-[#0B0E11]">
+              {(
+                [
+                  { id: 'light', label: t.settings.themeLight, icon: Sun },
+                  { id: 'dark', label: t.settings.themeDark, icon: Moon },
+                  {
+                    id: 'system',
+                    label: language === 'en' ? 'System' : t.settings.themeSystem,
+                    icon: Monitor,
+                  },
+                ] as Array<{ id: AppTheme; label: string; icon: typeof Sun }>
+              ).map((opt) => {
+                const Icon = opt.icon;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => void setTheme(opt.id)}
+                    className={`min-h-[40px] px-2 py-1.5 rounded-lg text-[11.5px] font-semibold active:scale-[0.98] transition-all inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer ${
+                      theme === opt.id
+                        ? 'bg-white dark:bg-[#1B222D] text-[#0F766E] dark:text-[#2DD4BF] shadow-xs'
+                        : 'text-[#64748B] dark:text-[#94A3B8]'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{opt.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Currency — Native 5-Chip Tap Grid (replaces clunky mobile <select>) */}
+          <div className="p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-[13px] font-bold text-[#0F172A] dark:text-[#F8FAFC] inline-flex items-center gap-2">
+                <span className="w-7 h-7 rounded-lg bg-[#0F766E]/10 dark:bg-[#2DD4BF]/15 text-[#0F766E] dark:text-[#2DD4BF] flex items-center justify-center shrink-0">
+                  <Coins className="w-3.5 h-3.5" />
+                </span>
+                {t.settings.currencyTitle}
+              </h2>
+              <span className="text-[11px] font-medium text-[#64748B] dark:text-[#94A3B8] truncate max-w-[155px]">
+                {activeCurrency
+                  ? language === 'bn'
+                    ? activeCurrency.labelBn
+                    : activeCurrency.labelEn
+                  : currencyCode}
+              </span>
+            </div>
+            <div
+              role="radiogroup"
+              aria-label={t.settings.currencyTitle}
+              className="grid grid-cols-5 gap-1.5"
             >
-              {t.settings.currencyTitle}
-            </label>
-            <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
-              {t.settings.currencyDesc}
-            </p>
+              {SUPPORTED_CURRENCIES.map((c) => {
+                const active = currencyCode === c.code;
+                return (
+                  <button
+                    key={c.code}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    aria-label={language === 'bn' ? c.labelBn : c.labelEn}
+                    onClick={() => void setCurrency(c.code as CurrencyCode)}
+                    className={`min-h-[50px] py-1.5 px-1 rounded-xl border flex flex-col items-center justify-center gap-0.5 active:scale-95 transition-all cursor-pointer ${
+                      active
+                        ? 'border-[#0F766E] dark:border-[#2DD4BF] bg-gradient-to-b from-[#F0FDFA] to-[#CCFBF1]/50 dark:from-[#0E2A2B] dark:to-[#122227] text-[#0F766E] dark:text-[#2DD4BF] shadow-xs'
+                        : 'border-[#E2E8F0] dark:border-[#232934] bg-[#F8FAFC] dark:bg-[#0B0E11] text-[#475569] dark:text-[#94A3B8]'
+                    }`}
+                  >
+                    <span className="text-base font-bold leading-none">{c.symbol}</span>
+                    <span className="text-[10px] font-semibold tracking-tight leading-none">
+                      {c.code}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
-          <select
-            id="currency-select"
-            value={currencyCode}
-            onChange={(e) => void setCurrency(e.target.value as CurrencyCode)}
-            className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-[#E2E8F0] dark:border-[#232934] bg-[#F8FAFC] dark:bg-[#0B0E11] text-sm text-[#0F172A] dark:text-[#F8FAFC]"
-          >
-            {SUPPORTED_CURRENCIES.map((c) => (
-              <option key={c.code} value={c.code}>
-                {language === 'bn' ? c.labelBn : c.labelEn}
-              </option>
-            ))}
-          </select>
-        </div>
-      </section>
+        </section>
+      </div>
 
-      {/* Data Export & Backup Restore */}
-      <section className="bg-white dark:bg-[#151920] border border-[#E2E8F0] dark:border-[#232934] rounded-2xl divide-y divide-[#EEF2F6] dark:divide-[#202631]">
-        <div className="p-4 space-y-3">
-          <div className="space-y-0.5">
-            <h2 className="text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC] inline-flex items-center gap-2">
-              <Download className="w-4 h-4 text-[#0F766E] dark:text-[#2DD4BF]" />
-              {t.settings.backupTitle}
-            </h2>
-            <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
-              {t.settings.backupDesc}
-            </p>
+      {/* 4. Data, Export & Backup Group (Compact Mobile Action Grid) */}
+      <div className="space-y-2 animate-stagger-3">
+        <p className="px-1 text-[11px] font-bold uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8]">
+          {t.settings.backupTitle}
+        </p>
+
+        <section className="bg-white dark:bg-[#151920] border border-[#E2E8F0]/90 dark:border-[#252C38] rounded-2xl p-3.5 space-y-3 shadow-[0_2px_10px_rgba(15,23,42,0.04)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.22)]">
+          {/* Compact 3-Stat Ledger Footprint Bar */}
+          <div className="grid grid-cols-3 gap-1.5 p-2 rounded-xl bg-[#F8FAFC] dark:bg-[#0B0E11] border border-[#EEF2F6] dark:border-[#202631]">
+            <div className="text-center py-0.5">
+              <p className="text-sm font-bold tabular-nums text-[#0F172A] dark:text-[#F8FAFC]">
+                {formatQuantity(pharmacies.length, language)}
+              </p>
+              <p className="text-[10px] text-[#64748B] dark:text-[#94A3B8] truncate">
+                {t.nav.pharmacies}
+              </p>
+            </div>
+            <div className="text-center py-0.5 border-x border-[#E2E8F0] dark:border-[#232934]">
+              <p className="text-sm font-bold tabular-nums text-[#0F172A] dark:text-[#F8FAFC]">
+                {formatQuantity(medicines.length, language)}
+              </p>
+              <p className="text-[10px] text-[#64748B] dark:text-[#94A3B8] truncate">
+                {t.nav.medicines}
+              </p>
+            </div>
+            <div className="text-center py-0.5">
+              <p className="text-sm font-bold tabular-nums text-[#0F172A] dark:text-[#F8FAFC]">
+                {formatQuantity(transactions.length, language)}
+              </p>
+              <p className="text-[10px] text-[#64748B] dark:text-[#94A3B8] truncate">
+                {t.nav.transactions}
+              </p>
+            </div>
           </div>
 
-          <div className="space-y-2">
+          {/* 2-Column Tactile CSV Export Tiles */}
+          <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               onClick={exportTransactionsCsv}
-              className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-[#E2E8F0] dark:border-[#232934] active:bg-[#F4F7F9] dark:active:bg-[#1C212B] text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC] inline-flex items-center justify-center gap-2 cursor-pointer"
+              className="min-h-[60px] p-2.5 rounded-xl border border-[#E2E8F0] dark:border-[#232934] bg-[#F8FAFC]/80 dark:bg-[#0B0E11]/80 active:scale-[0.97] transition-all flex items-center gap-2.5 text-left cursor-pointer"
             >
-              <FileSpreadsheet className="w-4 h-4 text-[#059669]" />
-              {t.settings.exportTransactionsCsv}
+              <span className="w-8 h-8 rounded-lg bg-[#059669]/12 dark:bg-[#34D399]/18 text-[#059669] dark:text-[#34D399] flex items-center justify-center shrink-0">
+                <FileSpreadsheet className="w-4 h-4" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-[11.5px] font-bold text-[#0F172A] dark:text-[#F8FAFC] leading-tight">
+                  {language === 'bn' ? 'লেনদেন CSV' : 'Ledger CSV'}
+                </span>
+                <span className="block text-[10px] text-[#64748B] dark:text-[#94A3B8] mt-0.5 truncate">
+                  {language === 'bn' ? 'এক্সেল ফাইল' : 'Spreadsheet'}
+                </span>
+              </span>
             </button>
+
             <button
               type="button"
               onClick={exportPharmaciesCsv}
-              className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-[#E2E8F0] dark:border-[#232934] active:bg-[#F4F7F9] dark:active:bg-[#1C212B] text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC] inline-flex items-center justify-center gap-2 cursor-pointer"
+              className="min-h-[60px] p-2.5 rounded-xl border border-[#E2E8F0] dark:border-[#232934] bg-[#F8FAFC]/80 dark:bg-[#0B0E11]/80 active:scale-[0.97] transition-all flex items-center gap-2.5 text-left cursor-pointer"
             >
-              <FileSpreadsheet className="w-4 h-4 text-[#0F766E]" />
-              {t.settings.exportPharmaciesCsv}
-            </button>
-            <button
-              type="button"
-              onClick={exportFullBackupJson}
-              className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#0B4F6C] hover:bg-[#093E55] text-white text-xs font-semibold inline-flex items-center justify-center gap-2 active:scale-[0.98] transition-all cursor-pointer"
-            >
-              <FileJson className="w-4 h-4" />
-              {t.settings.exportFullJson}
+              <span className="w-8 h-8 rounded-lg bg-[#0F766E]/12 dark:bg-[#2DD4BF]/18 text-[#0F766E] dark:text-[#2DD4BF] flex items-center justify-center shrink-0">
+                <FileSpreadsheet className="w-4 h-4" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-[11.5px] font-bold text-[#0F172A] dark:text-[#F8FAFC] leading-tight">
+                  {language === 'bn' ? 'ফার্মেসি CSV' : 'Pharmacy CSV'}
+                </span>
+                <span className="block text-[10px] text-[#64748B] dark:text-[#94A3B8] mt-0.5 truncate">
+                  {language === 'bn' ? 'ব্যালেন্স রিপোর্ট' : 'Balance list'}
+                </span>
+              </span>
             </button>
           </div>
-        </div>
 
-        {/* Restore Backup */}
-        <div className="p-4 space-y-3">
-          <div className="space-y-0.5">
-            <h2 className="text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC] inline-flex items-center gap-2">
-              <Upload className="w-4 h-4 text-[#0F766E] dark:text-[#2DD4BF]" />
-              {t.settings.restoreTitle}
-            </h2>
-            <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
-              {t.settings.restoreDesc}
-            </p>
-          </div>
-
+          {/* Primary Full JSON Backup + Restore Row */}
           <input
             ref={fileInputRef}
             type="file"
@@ -401,14 +501,29 @@ export function SettingsView({ onOpenInstallHub }: SettingsViewProps) {
             onChange={(e) => void handleBackupFileSelected(e)}
             className="hidden"
           />
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="w-full min-h-[44px] px-4 py-2 rounded-xl border border-[#E2E8F0] dark:border-[#232934] active:bg-[#F4F7F9] dark:active:bg-[#1C212B] text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC] inline-flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <Upload className="w-4 h-4 text-[#64748B]" />
-            {t.settings.selectBackupFile}
-          </button>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={exportFullBackupJson}
+              className="min-h-[46px] px-3 py-2 rounded-xl bg-gradient-to-r from-[#0F766E] to-[#0B5D6B] hover:from-[#115E59] hover:to-[#0A4F5C] text-white text-xs font-semibold shadow-sm shadow-[#0F766E]/25 inline-flex items-center justify-center gap-1.5 active:scale-[0.97] transition-all cursor-pointer"
+            >
+              <FileJson className="w-4 h-4 shrink-0" />
+              <span className="truncate">
+                {language === 'bn' ? 'সম্পূর্ণ ব্যাকআপ' : 'Full Backup'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="min-h-[46px] px-3 py-2 rounded-xl border border-[#E2E8F0] dark:border-[#232934] bg-white dark:bg-[#151920] active:bg-[#F4F7F9] dark:active:bg-[#1C212B] text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC] inline-flex items-center justify-center gap-1.5 active:scale-[0.97] transition-all cursor-pointer"
+            >
+              <Upload className="w-4 h-4 text-[#0F766E] dark:text-[#2DD4BF] shrink-0" />
+              <span className="truncate">
+                {language === 'bn' ? 'রিস্টোর করুন' : 'Restore File'}
+              </span>
+            </button>
+          </div>
 
           {restoreValidation && !restoreValidation.valid && (
             <div
@@ -420,7 +535,7 @@ export function SettingsView({ onOpenInstallHub }: SettingsViewProps) {
           )}
 
           {restoreValidation?.valid && restoreValidation.summary && (
-            <div className="p-3.5 rounded-xl bg-[#F4F7F9] dark:bg-[#0B0E11] border border-[#E2E8F0] dark:border-[#232934] space-y-3">
+            <div className="p-3.5 rounded-xl bg-[#F4F7F9] dark:bg-[#0B0E11] border border-[#E2E8F0] dark:border-[#232934] space-y-3 animate-panel-expand">
               <p className="text-xs font-bold text-[#0F172A] dark:text-[#F8FAFC]">
                 {t.settings.restorePreviewTitle}
               </p>
@@ -437,7 +552,7 @@ export function SettingsView({ onOpenInstallHub }: SettingsViewProps) {
                 <button
                   type="button"
                   onClick={() => setRestoreValidation(null)}
-                  className="min-h-[40px] px-3 py-2 rounded-xl border border-[#E2E8F0] dark:border-[#232934] text-xs font-medium text-[#64748B] cursor-pointer"
+                  className="min-h-[42px] px-3 py-2 rounded-xl border border-[#E2E8F0] dark:border-[#232934] text-xs font-medium text-[#64748B] cursor-pointer"
                 >
                   {t.common.cancel}
                 </button>
@@ -445,77 +560,99 @@ export function SettingsView({ onOpenInstallHub }: SettingsViewProps) {
                   type="button"
                   disabled={restoring}
                   onClick={() => void handleConfirmRestore()}
-                  className="min-h-[40px] px-3 py-2 rounded-xl bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-60 text-white text-xs font-semibold cursor-pointer"
+                  className="min-h-[42px] px-3 py-2 rounded-xl bg-gradient-to-r from-[#0F766E] to-[#0B5D6B] disabled:opacity-60 text-white text-xs font-semibold cursor-pointer"
                 >
                   {restoring ? t.settings.restoring : t.settings.confirmRestore}
                 </button>
               </div>
             </div>
           )}
-        </div>
-      </section>
+        </section>
+      </div>
 
-      {/* Account, Cloud Sync & App Info */}
-      <section className="bg-white dark:bg-[#151920] border border-[#E2E8F0] dark:border-[#232934] rounded-2xl divide-y divide-[#EEF2F6] dark:divide-[#202631]">
-        <div className="p-4 space-y-3">
-          <h2 className="text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC] inline-flex items-center gap-2">
-            <Cloud className="w-4 h-4 text-[#0F766E] dark:text-[#2DD4BF]" />
-            {t.settings.accountTitle}
-          </h2>
-          <div className="space-y-2 text-xs">
-            <div className="p-3 rounded-xl bg-[#F4F7F9] dark:bg-[#0B0E11] border border-[#E2E8F0] dark:border-[#232934]">
-              <span className="block text-[#64748B] dark:text-[#94A3B8]">
-                {t.settings.signedInAs}
-              </span>
-              <span className="font-semibold text-[#0F172A] dark:text-[#F8FAFC] break-all mt-0.5 block">
-                {isSampleMode ? t.sync.sample : user?.email || '—'}
-              </span>
+      {/* 5. Account, Cloud Details (Collapsible) & App Info */}
+      <div className="space-y-2 animate-stagger-4">
+        <p className="px-1 text-[11px] font-bold uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8]">
+          {language === 'bn' ? 'অ্যাকাউন্ট ও অ্যাপ তথ্য' : 'Account & App'}
+        </p>
+
+        <section className="bg-white dark:bg-[#151920] border border-[#E2E8F0]/90 dark:border-[#252C38] rounded-2xl divide-y divide-[#EEF2F6] dark:divide-[#202631] shadow-[0_2px_10px_rgba(15,23,42,0.04)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.22)]">
+          {/* Collapsible Cloud Storage Details (keeps phone UI clean) */}
+          <div>
+            <button
+              type="button"
+              onClick={() => setCloudDetailsOpen((v) => !v)}
+              aria-expanded={cloudDetailsOpen}
+              className="w-full min-h-[50px] px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-left active:bg-[#F8FAFC] dark:active:bg-[#1B222D] transition-colors cursor-pointer"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-8 h-8 rounded-lg bg-[#0F766E]/10 dark:bg-[#2DD4BF]/15 text-[#0F766E] dark:text-[#2DD4BF] flex items-center justify-center shrink-0">
+                  <Cloud className="w-4 h-4" />
+                </span>
+                <div className="min-w-0">
+                  <span className="block text-[13px] font-semibold text-[#0F172A] dark:text-[#F8FAFC] truncate">
+                    {language === 'bn' ? 'ক্লাউড সিঙ্ক তথ্য' : 'Cloud Sync Details'}
+                  </span>
+                  <span className="block text-[11px] text-[#64748B] dark:text-[#94A3B8] truncate">
+                    {syncLabel}
+                  </span>
+                </div>
+              </div>
+              <ChevronDown
+                className={`w-4 h-4 text-[#94A3B8] shrink-0 transition-transform duration-200 ${
+                  cloudDetailsOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            {cloudDetailsOpen && (
+              <div className="px-3.5 pb-3.5 pt-1 animate-panel-expand">
+                <div className="p-2.5 rounded-xl bg-[#F8FAFC] dark:bg-[#0B0E11] border border-[#EEF2F6] dark:border-[#202631] text-[11px] text-[#64748B] dark:text-[#94A3B8] space-y-1 font-data break-all">
+                  <p className="inline-flex items-center gap-1.5 font-sans font-semibold text-[#334155] dark:text-[#CBD5E1]">
+                    <Database className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF]" />
+                    Firebase Cloud Firestore
+                  </p>
+                  <p>
+                    {t.settings.firebaseProjectLabel}: {firebaseProjectInfo.projectId}
+                  </p>
+                  <p>
+                    {t.settings.firestoreDbLabel}: {firebaseProjectInfo.databaseId}
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* App Info Row */}
+          <div className="p-3.5 flex items-center gap-3">
+            <BrandLogo size="md" />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-[13.5px] font-bold text-[#0F172A] dark:text-[#F8FAFC] inline-flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-[#0F766E] dark:text-[#2DD4BF]" />
+                  {t.app.name}
+                </h2>
+                <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-md bg-[#F1F5F9] dark:bg-[#0B0E11] text-[#64748B] dark:text-[#94A3B8]">
+                  {t.app.version}
+                </span>
+              </div>
+              <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] leading-snug mt-0.5">
+                {t.settings.appInfoDesc}
+              </p>
             </div>
-            <div className="p-3 rounded-xl bg-[#F4F7F9] dark:bg-[#0B0E11] border border-[#E2E8F0] dark:border-[#232934]">
-              <span className="block text-[#64748B] dark:text-[#94A3B8]">
-                {t.settings.syncStatusLabel}
-              </span>
-              <span className="font-semibold text-[#0F172A] dark:text-[#F8FAFC] mt-0.5 block">
-                {syncLabel}
-              </span>
-            </div>
           </div>
+        </section>
 
-          <div className="text-[11px] text-[#64748B] dark:text-[#94A3B8] space-y-0.5 font-data break-all">
-            <p>
-              {t.settings.firebaseProjectLabel}: {firebaseProjectInfo.projectId}
-            </p>
-            <p>
-              {t.settings.firestoreDbLabel}: {firebaseProjectInfo.databaseId}
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => void signOut()}
-            className="w-full min-h-[44px] px-4 py-2 rounded-xl border border-[#DC2626]/30 text-[#DC2626] dark:text-[#FB7185] active:bg-[#DC2626]/5 text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <LogOut className="w-4 h-4" />
-            {t.settings.signOut}
-          </button>
-        </div>
-
-        <div className="p-4 flex items-start gap-3">
-          <BrandLogo size="md" />
-          <div className="space-y-1 min-w-0">
-            <h2 className="text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC] inline-flex items-center gap-1.5">
-              <ShieldCheck className="w-4 h-4 text-[#0F766E] dark:text-[#2DD4BF]" />
-              {t.app.name}
-            </h2>
-            <p className="text-xs text-[#64748B] dark:text-[#94A3B8] leading-relaxed">
-              {t.settings.appInfoDesc}
-            </p>
-            <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
-              {t.app.name} · {t.app.version}
-            </p>
-          </div>
-        </div>
-      </section>
+        {/* Dedicated Tactile Sign Out Button */}
+        <button
+          type="button"
+          onClick={() => void signOut()}
+          className="w-full min-h-[48px] px-4 py-2.5 rounded-2xl border border-[#DC2626]/25 dark:border-[#FB7185]/25 bg-gradient-to-r from-[#FEF2F2]/70 to-white dark:from-[#260D13]/50 dark:to-[#151920] text-[#DC2626] dark:text-[#FB7185] active:scale-[0.98] text-xs font-bold inline-flex items-center justify-center gap-2 transition-all cursor-pointer"
+        >
+          <LogOut className="w-4 h-4" />
+          {t.settings.signOut}
+        </button>
+      </div>
     </div>
   );
 }

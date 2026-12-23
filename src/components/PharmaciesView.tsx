@@ -34,6 +34,7 @@ interface PharmaciesViewProps {
   onOpenAddTransaction: (pharmacyId?: string) => void;
   onSelectTransaction: (tx: EnrichedTransaction) => void;
   openAddPharmacySignal: number;
+  onConsumeAddPharmacySignal?: () => void;
 }
 
 export function PharmaciesView({
@@ -42,6 +43,7 @@ export function PharmaciesView({
   onOpenAddTransaction,
   onSelectTransaction,
   openAddPharmacySignal,
+  onConsumeAddPharmacySignal,
 }: PharmaciesViewProps) {
   const {
     t,
@@ -103,6 +105,7 @@ export function PharmaciesView({
   React.useEffect(() => {
     if (openAddPharmacySignal > 0) {
       openCreatePharmacyModal();
+      onConsumeAddPharmacySignal?.();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openAddPharmacySignal]);
@@ -729,7 +732,7 @@ export function PharmaciesView({
         <button
           type="button"
           onClick={openCreatePharmacyModal}
-          className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-3 py-2 rounded-2xl bg-[#0F766E] hover:bg-[#115E59] active:scale-[0.98] text-white text-xs font-semibold transition-all whitespace-nowrap cursor-pointer"
+          className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-3 py-2 rounded-2xl bg-gradient-to-r from-[#0F766E] to-[#0B5D6B] hover:from-[#115E59] hover:to-[#0A4F5C] active:scale-[0.98] text-white text-xs font-semibold shadow-sm shadow-[#0F766E]/25 transition-all whitespace-nowrap cursor-pointer"
         >
           <Plus className="w-4 h-4" />
           {t.pharmacies.addPharmacy}
