@@ -18,6 +18,12 @@ import {
   validateBackupJson,
   validateTransactionInput,
 } from './validation';
+import {
+  aggregateMedicineFlow,
+  buildPharmacyStatementText,
+  buildWhatsAppShareUrl,
+  groupTransactionsByDate,
+} from './ledgerInsights';
 import type {
   AuditLogRecord,
   CategoryRecord,
@@ -601,3 +607,128 @@ test('validateBackupJson enforces categories, medicines, auditLogs, and parent-c
   assert.equal(orphanPay.valid, false);
   assert.equal(orphanPay.errorKey, 'backup.brokenReference');
 });
+
+test('groupTransactionsByDate labels today, yesterday, and earlier dates cleanly', () => {
+  const base: TransactionRecord = {
+    id: 't1',
+    ownerId: 'owner_1',
+    pharmacyId: 'ph_a',
+    pharmacyName: 'Pharmacy A',
+    type: 'given',
+    medicineId: 'med_1',
+    medicineName: 'Napa',
+    quantity: 2,
+    unit: 'boxes',
+    totalAmount: 200,
+    originalAmount: 200,
+    transactionDate: '2026-12-22',
+    notes: '',
+    editCount: 0,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+  const enriched = enrichTransactions(
+    [
+      base,
+      { ...base, id: 't2', transactionDate: '2026-12-21' },
+      { ...base, id: 't3', transactionDate: '2026-12-15' },
+    ],
+    [],
+    [],
+  );
+  const groups = groupTransactionsByDate(enriched, '2026-12-22');
+  assert.equal(groups.length, 3);
+  assert.equal(groups[0].kind, 'today');
+  assert.equal(groups[1].kind, 'yesterday');
+  assert.equal(groups[2].kind, 'date');
+  assert.equal(groups[2].dateKey, '2026-12-15');
+});
+
+test('aggregateMedicineFlow separates given and received quantities accurately', () => {
+  const txs: TransactionRecord[] = [
+    {
+      id: 'm1',
+      ownerId: 'owner_1',
+      pharmacyId: 'ph_a',
+      pharmacyName: 'Pharmacy A',
+      type: 'given',
+      medicineId: 'med_napa',
+      medicineName: 'Napa',
+      quantity: 3.5,
+      unit: 'boxes',
+      totalAmount: 350,
+      originalAmount: 350,
+      transactionDate: '2026-12-22',
+      notes: '',
+      editCount: 0,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    },
+    {
+      id: 'm2',
+      ownerId: 'owner_1',
+      pharmacyId: 'ph_a',
+      pharmacyName: 'Pharmacy A',
+      type: 'received',
+      medicineId: 'med_napa',
+      medicineName: 'Napa',
+      quantity: 2,
+      unit: 'boxes',
+      totalAmount: 200,
+      originalAmount: 200,
+      transactionDate: '2026-12-21',
+      notes: '',
+      editCount: 0,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    },
+  ];
+  const flow = aggregateMedicineFlow(enrichTransactions(txs, [], []));
+  const stats = flow.get('med_napa');
+  assert.ok(stats);
+  assert.equal(stats.totalCount, 2);
+  assert.equal(stats.givenQty, 3.5);
+  assert.equal(stats.receivedQty, 2);
+  assert.equal(stats.commonUnit, 'boxes');
+});
+
+test('buildPharmacyStatementText and buildWhatsAppShareUrl format Bangla/English statements safely', () => {
+  const txs: TransactionRecord[] = [
+    {
+      id: 's1',
+      ownerId: 'owner_1',
+      pharmacyId: 'ph_a',
+      pharmacyName: 'Pharmacy A',
+      type: 'given',
+      medicineId: 'med_1',
+      medicineName: 'Seclo 20',
+      quantity: 4,
+      unit: 'boxes',
+      totalAmount: 400,
+      originalAmount: 400,
+      transactionDate: '2026-12-22',
+      notes: '',
+      editCount: 0,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    },
+  ];
+  const enriched = enrichTransactions(txs, [], []);
+  const summary = calculatePharmacySummary(pharmacyA, enriched);
+  const bnText = buildPharmacyStatementText({
+    summary,
+    transactions: enriched,
+    currencySymbol: '৳',
+    language: 'bn',
+    todayDateStr: '2026-12-22',
+  });
+  assert.ok(bnText.includes('Pharmacy A'));
+  assert.ok(bnText.includes('Seclo 20'));
+  assert.ok(bnText.includes('পাওনা'));
+
+  const waUrl = buildWhatsAppShareUrl('01711-000001', 'Hello');
+  assert.equal(waUrl, 'https://wa.me/8801711000001?text=Hello');
+  const waNoPhone = buildWhatsAppShareUrl('', 'Hello');
+  assert.equal(waNoPhone, 'https://wa.me/?text=Hello');
+});
+

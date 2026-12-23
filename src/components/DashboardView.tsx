@@ -12,18 +12,19 @@ import {
   formatDateDisplay,
   formatMoney,
   formatQuantity,
-  getStatusLabel,
-  getTypeLabel,
 } from '../i18n/translations';
 import type { EnrichedTransaction } from '../types/ledger';
+import type { QuickActionMode } from './TransactionsView';
 
 interface DashboardViewProps {
   onOpenAddTransaction: () => void;
   onOpenAddPharmacy: () => void;
   onSelectPharmacy: (pharmacyId: string) => void;
-  onSelectTransaction: (tx: EnrichedTransaction) => void;
+  onSelectTransaction: (tx: EnrichedTransaction, initialPanel?: QuickActionMode) => void;
   onNavigateTab: (tab: 'pharmacies' | 'transactions') => void;
   onOpenUnpricedTransactions: () => void;
+  onOpenReceivableDues: () => void;
+  onOpenPayableDues: () => void;
 }
 
 export function DashboardView({
@@ -33,6 +34,8 @@ export function DashboardView({
   onSelectTransaction,
   onNavigateTab,
   onOpenUnpricedTransactions,
+  onOpenReceivableDues,
+  onOpenPayableDues,
 }: DashboardViewProps) {
   const {
     t,
@@ -83,68 +86,77 @@ export function DashboardView({
     <div className="space-y-4">
       <h1 className="sr-only">{t.dashboard.title}</h1>
 
-      {/* Exactly Three Primary Financial Summary Cards — Compact Phone Layout */}
+      {/* Exactly Three Primary Financial Summary Cards — Adaptive Phone Layout */}
       <section aria-label="Financial summary" className="space-y-2.5">
-        {/* 2-Up Receivable & Payable */}
+        {/* 2-Up Tappable Receivable & Payable */}
         <div className="grid grid-cols-2 gap-2.5 animate-stagger-1">
-          <div
+          <button
+            type="button"
             data-testid="summary-receivable"
-            className="bg-gradient-to-br from-[#F0FDF4]/85 via-white to-white dark:from-[#07231B]/80 dark:via-[#151920] dark:to-[#151920] border border-[#059669]/20 dark:border-[#34D399]/20 rounded-2xl p-3.5 space-y-2 shadow-[0_3px_12px_rgba(5,150,105,0.06)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.24)] transition-transform duration-200 hover:-translate-y-[1px]"
+            onClick={onOpenReceivableDues}
+            className="text-left bg-gradient-to-br from-[#F0FDF4]/85 via-white to-white dark:from-[#07231B]/80 dark:via-[#151920] dark:to-[#151920] border border-[#059669]/20 dark:border-[#34D399]/20 rounded-2xl p-3.5 space-y-2 shadow-[0_3px_12px_rgba(5,150,105,0.06)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.24)] active:scale-[0.98] transition-transform duration-150 cursor-pointer"
           >
             <div className="flex items-center justify-between gap-1.5">
-              <span className="text-[11.5px] font-medium text-[#64748B] dark:text-[#94A3B8] truncate">
+              <span className="text-[11px] font-medium text-[#64748B] dark:text-[#94A3B8] truncate">
                 {t.dashboard.totalReceivable}
               </span>
-              <span className="w-7 h-7 rounded-xl bg-gradient-to-br from-[#059669]/18 to-[#10B981]/10 dark:from-[#34D399]/22 dark:to-[#059669]/15 text-[#059669] dark:text-[#34D399] flex items-center justify-center shrink-0">
+              <span className="w-6 h-6 rounded-lg bg-gradient-to-br from-[#059669]/18 to-[#10B981]/10 dark:from-[#34D399]/22 dark:to-[#059669]/15 text-[#059669] dark:text-[#34D399] flex items-center justify-center shrink-0">
                 <ArrowUpRight className="w-3.5 h-3.5" strokeWidth={2.5} />
               </span>
             </div>
-            <p className="text-[20px] leading-tight font-bold tracking-tight tabular-nums text-[#059669] dark:text-[#34D399] truncate">
-              {formatMoney(globalSummary.totalReceivable, currencySymbol, language)}
-            </p>
-          </div>
+            <div className="flex items-baseline justify-between gap-1">
+              <p className="text-[18px] min-[375px]:text-[20px] leading-tight font-bold tracking-tight tabular-nums text-[#059669] dark:text-[#34D399] truncate">
+                {formatMoney(globalSummary.totalReceivable, currencySymbol, language)}
+              </p>
+              <ChevronRight className="w-3.5 h-3.5 text-[#059669]/55 dark:text-[#34D399]/55 shrink-0" />
+            </div>
+          </button>
 
-          <div
+          <button
+            type="button"
             data-testid="summary-payable"
-            className="bg-gradient-to-br from-[#FEF2F2]/85 via-white to-white dark:from-[#240E14]/80 dark:via-[#151920] dark:to-[#151920] border border-[#DC2626]/20 dark:border-[#FB7185]/20 rounded-2xl p-3.5 space-y-2 shadow-[0_3px_12px_rgba(220,38,38,0.06)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.24)] transition-transform duration-200 hover:-translate-y-[1px]"
+            onClick={onOpenPayableDues}
+            className="text-left bg-gradient-to-br from-[#FEF2F2]/85 via-white to-white dark:from-[#240E14]/80 dark:via-[#151920] dark:to-[#151920] border border-[#DC2626]/20 dark:border-[#FB7185]/20 rounded-2xl p-3.5 space-y-2 shadow-[0_3px_12px_rgba(220,38,38,0.06)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.24)] active:scale-[0.98] transition-transform duration-150 cursor-pointer"
           >
             <div className="flex items-center justify-between gap-1.5">
-              <span className="text-[11.5px] font-medium text-[#64748B] dark:text-[#94A3B8] truncate">
+              <span className="text-[11px] font-medium text-[#64748B] dark:text-[#94A3B8] truncate">
                 {t.dashboard.totalPayable}
               </span>
-              <span className="w-7 h-7 rounded-xl bg-gradient-to-br from-[#DC2626]/18 to-[#F43F5E]/10 dark:from-[#FB7185]/22 dark:to-[#DC2626]/15 text-[#DC2626] dark:text-[#FB7185] flex items-center justify-center shrink-0">
+              <span className="w-6 h-6 rounded-lg bg-gradient-to-br from-[#DC2626]/18 to-[#F43F5E]/10 dark:from-[#FB7185]/22 dark:to-[#DC2626]/15 text-[#DC2626] dark:text-[#FB7185] flex items-center justify-center shrink-0">
                 <ArrowDownLeft className="w-3.5 h-3.5" strokeWidth={2.5} />
               </span>
             </div>
-            <p className="text-[20px] leading-tight font-bold tracking-tight tabular-nums text-[#DC2626] dark:text-[#FB7185] truncate">
-              {formatMoney(globalSummary.totalPayable, currencySymbol, language)}
-            </p>
-          </div>
+            <div className="flex items-baseline justify-between gap-1">
+              <p className="text-[18px] min-[375px]:text-[20px] leading-tight font-bold tracking-tight tabular-nums text-[#DC2626] dark:text-[#FB7185] truncate">
+                {formatMoney(globalSummary.totalPayable, currencySymbol, language)}
+              </p>
+              <ChevronRight className="w-3.5 h-3.5 text-[#DC2626]/55 dark:text-[#FB7185]/55 shrink-0" />
+            </div>
+          </button>
         </div>
 
-        {/* Full-Width Signature Net Balance Card */}
+        {/* Full-Width Signature Net Balance Card — Clean 2-Row Stack (zero jagged wrap on 320px-360px phones) */}
         <div
           data-testid="summary-net"
-          className={`border ${netCardSurface} rounded-2xl px-4 py-3.5 flex items-center justify-between gap-3 shadow-[0_4px_14px_rgba(15,23,42,0.05)] dark:shadow-[0_6px_18px_rgba(0,0,0,0.28)] animate-stagger-2`}
+          className={`border ${netCardSurface} rounded-2xl px-4 py-3.5 space-y-1.5 shadow-[0_4px_14px_rgba(15,23,42,0.05)] dark:shadow-[0_6px_18px_rgba(0,0,0,0.28)] animate-stagger-2`}
         >
-          <div className="min-w-0 space-y-0.5">
-            <div className="flex items-center gap-1.5">
-              <Scale className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF] shrink-0" />
-              <span className="text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <Scale className="w-4 h-4 text-[#0F766E] dark:text-[#2DD4BF] shrink-0" />
+              <span className="text-[13px] font-bold text-[#0F172A] dark:text-[#F8FAFC] whitespace-nowrap">
                 {t.dashboard.netBalance}
               </span>
-              <span className={`text-[11px] font-semibold ${netColorClass}`}>
-                · {netLabel}
-              </span>
             </div>
-            <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] leading-snug">
-              {netSubtext}
+            <p className={`text-[21px] min-[375px]:text-[22px] font-bold tracking-tight tabular-nums shrink-0 ${netColorClass}`}>
+              {formatMoney(globalSummary.netBalance, currencySymbol, language, {
+                signed: true,
+              })}
             </p>
           </div>
-          <p className={`text-[22px] font-bold tracking-tight tabular-nums shrink-0 ${netColorClass}`}>
-            {formatMoney(globalSummary.netBalance, currencySymbol, language, {
-              signed: true,
-            })}
+          <p className="text-[11.5px] text-[#64748B] dark:text-[#94A3B8] leading-snug">
+            <span className={`font-semibold ${netColorClass}`}>{netLabel}</span>
+            {' · '}
+            {netSubtext}
           </p>
         </div>
       </section>
@@ -196,9 +208,13 @@ export function DashboardView({
                     : 'text-[#64748B] dark:text-[#94A3B8]';
               const statusWord =
                 item.netBalance > 0
-                  ? t.pharmacies.owesYou
+                  ? language === 'bn'
+                    ? 'আপনি পাবেন'
+                    : t.pharmacies.owesYou
                   : item.netBalance < 0
-                    ? t.pharmacies.youOwe
+                    ? language === 'bn'
+                      ? 'আপনি দেবেন'
+                      : t.pharmacies.youOwe
                     : t.pharmacies.settled;
 
               return (
@@ -212,12 +228,16 @@ export function DashboardView({
                     <p className="text-[13.5px] font-semibold text-[#0F172A] dark:text-[#F8FAFC] truncate">
                       {item.pharmacy.name}
                     </p>
-                    <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] mt-0.5 tabular-nums truncate">
-                      {t.pharmacies.profileReceivable}:{' '}
-                      {formatMoney(item.totalReceivable, currencySymbol, language)}
+                    <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] mt-0.5 tabular-nums whitespace-nowrap overflow-hidden text-ellipsis">
+                      <span className="text-[#059669] dark:text-[#34D399] font-medium">
+                        {language === 'bn' ? 'পাওনা' : 'Get'}{' '}
+                        {formatMoney(item.totalReceivable, currencySymbol, language)}
+                      </span>
                       {' · '}
-                      {t.pharmacies.profilePayable}:{' '}
-                      {formatMoney(item.totalPayable, currencySymbol, language)}
+                      <span className="text-[#DC2626] dark:text-[#FB7185] font-medium">
+                        {language === 'bn' ? 'দেনা' : 'Owe'}{' '}
+                        {formatMoney(item.totalPayable, currencySymbol, language)}
+                      </span>
                     </p>
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
@@ -227,9 +247,7 @@ export function DashboardView({
                           signed: true,
                         })}
                       </p>
-                      <p className="text-[10.5px] text-[#64748B] dark:text-[#94A3B8]">
-                        {statusWord}
-                      </p>
+                      <p className={`text-[10.5px] font-medium ${netClass}`}>{statusWord}</p>
                     </div>
                     <ChevronRight className="w-4 h-4 text-[#94A3B8]" />
                   </div>
@@ -297,14 +315,40 @@ export function DashboardView({
           <div className="divide-y divide-[#EEF2F6] dark:divide-[#202631]">
             {recentTransactions.map((tx) => {
               const isGiven = tx.type === 'given';
-              const statusColor =
-                tx.paymentStatus === 'paid'
+              const isUnpriced = tx.totalAmount === null;
+              const isPaid = tx.paymentStatus === 'paid';
+              const primaryColor = isUnpriced
+                ? 'text-[#D97706] dark:text-[#FBBF24]'
+                : isPaid
                   ? 'text-[#059669] dark:text-[#34D399]'
-                  : tx.paymentStatus === 'partial'
-                    ? 'text-[#D97706] dark:text-[#FBBF24]'
-                    : tx.paymentStatus === 'unpaid'
-                      ? 'text-[#DC2626] dark:text-[#FB7185]'
-                      : 'text-[#64748B] dark:text-[#94A3B8]';
+                  : isGiven
+                    ? 'text-[#059669] dark:text-[#34D399]'
+                    : 'text-[#DC2626] dark:text-[#FB7185]';
+
+              const primaryAmountText = isUnpriced
+                ? language === 'bn'
+                  ? 'দাম বাকি'
+                  : 'No price'
+                : isPaid
+                  ? formatMoney(tx.totalAmount ?? 0, currencySymbol, language)
+                  : `${isGiven ? '+' : '-'}${formatMoney(tx.remainingAmount, currencySymbol, language)}`;
+
+              const whoLabel = isUnpriced
+                ? language === 'bn'
+                  ? 'দাম যোগ করুন'
+                  : 'Add price'
+                : isPaid
+                  ? language === 'bn'
+                    ? 'পরিশোধিত'
+                    : 'Settled'
+                  : isGiven
+                    ? language === 'bn'
+                      ? 'আপনি পাবেন'
+                      : 'Owes you'
+                    : language === 'bn'
+                      ? 'আপনি দেবেন'
+                      : 'You owe';
+
               const progressPct =
                 tx.totalAmount && tx.totalAmount > 0
                   ? Math.min(100, Math.round((tx.paidAmount / tx.totalAmount) * 100))
@@ -314,7 +358,7 @@ export function DashboardView({
                 <button
                   key={tx.id}
                   type="button"
-                  onClick={() => onSelectTransaction(tx)}
+                  onClick={() => onSelectTransaction(tx, 'overview')}
                   className="w-full min-h-[64px] px-3.5 py-3 text-left hover:bg-[#F8FAFC] dark:hover:bg-[#1A202A] active:bg-[#F1F5F9] dark:active:bg-[#1F2633] transition-colors duration-150 cursor-pointer space-y-2"
                 >
                   <div className="flex items-center justify-between gap-2.5">
@@ -341,20 +385,17 @@ export function DashboardView({
                           </span>
                         </p>
                         <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] mt-0.5 truncate">
-                          {tx.pharmacyName} · {getTypeLabel(tx.type, language)} ·{' '}
-                          {formatDateDisplay(tx.transactionDate, language)}
+                          {tx.pharmacyName} · {formatDateDisplay(tx.transactionDate, language)}
                         </p>
                       </div>
                     </div>
 
                     <div className="text-right shrink-0">
-                      <p className="text-[13.5px] font-bold tabular-nums text-[#0F172A] dark:text-[#F8FAFC]">
-                        {tx.totalAmount !== null
-                          ? formatMoney(tx.totalAmount, currencySymbol, language)
-                          : t.transactions.noAmountShort}
+                      <p className={`text-[13.5px] font-bold tabular-nums ${primaryColor}`}>
+                        {primaryAmountText}
                       </p>
-                      <p className={`text-[10.5px] font-semibold mt-0.5 ${statusColor}`}>
-                        {getStatusLabel(tx.paymentStatus, language)}
+                      <p className={`text-[10.5px] font-semibold mt-0.5 ${primaryColor}`}>
+                        {whoLabel}
                       </p>
                     </div>
                   </div>

@@ -16,7 +16,8 @@
 		"backgroundColor": "#F4F7F9",
 		"allowMixedContent": false,
 		"captureInput": true,
-		"webContentsDebuggingEnabled": true
+		"webContentsDebuggingEnabled": true,
+		"adjustMarginsForEdgeToEdge": "force"
 	},
 	"plugins": {
 		"SplashScreen": {

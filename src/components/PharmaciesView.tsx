@@ -1,17 +1,22 @@
 import React, { useMemo, useState } from 'react';
 import {
   ArrowDownLeft,
+  ArrowUpDown,
   ArrowUpRight,
   Building2,
   Calendar,
+  Check,
   ChevronRight,
+  Copy,
   Edit3,
   FolderKanban,
   MapPin,
+  MessageCircle,
   Phone,
   Plus,
   Scale,
   Search,
+  Share2,
   Trash2,
 } from 'lucide-react';
 import { useLedger } from '../context/LedgerContext';
@@ -20,22 +25,26 @@ import {
   formatDateDisplay,
   formatMoney,
   formatQuantity,
-  getStatusLabel,
   getTypeLabel,
 } from '../i18n/translations';
-import type { EnrichedTransaction, PharmacyRecord } from '../types/ledger';
-import { sanitizePhoneHref } from '../utils/validation';
+import type { EnrichedTransaction, PharmacyRecord, PharmacySummary } from '../types/ledger';
+import { buildPharmacyStatementText, buildWhatsAppShareUrl } from '../utils/ledgerInsights';
+import { getTodayDateString, sanitizePhoneHref } from '../utils/validation';
 import { Modal } from './Modal';
 import { DatePickerField } from './DatePickerField';
+import type { QuickActionMode } from './TransactionsView';
 
 interface PharmaciesViewProps {
   selectedPharmacyId: string | null;
   onSelectPharmacy: (id: string | null) => void;
   onOpenAddTransaction: (pharmacyId?: string) => void;
-  onSelectTransaction: (tx: EnrichedTransaction) => void;
+  onSelectTransaction: (tx: EnrichedTransaction, initialPanel?: QuickActionMode) => void;
   openAddPharmacySignal: number;
   onConsumeAddPharmacySignal?: () => void;
 }
+
+type BalanceFilter = 'all' | 'owes_you' | 'you_owe' | 'settled';
+type SortMode = 'highest_due' | 'alpha';
 
 export function PharmaciesView({
   selectedPharmacyId,
@@ -63,6 +72,12 @@ export function PharmaciesView({
 
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
+  const [balanceFilter, setBalanceFilter] = useState<BalanceFilter>('all');
+  const [sortMode, setSortMode] = useState<SortMode>('highest_due');
+
+  // Statement Share Modal State
+  const [sharePharmacyId, setSharePharmacyId] = useState<string | null>(null);
+  const [copiedStatement, setCopiedStatement] = useState(false);
 
   // Pharmacy Add/Edit Modal State
   const [pharmacyModalOpen, setPharmacyModalOpen] = useState(false);
@@ -92,7 +107,6 @@ export function PharmaciesView({
   const pharmacyDeleteConfirm = useTwoTapConfirm();
   const categoryDeleteConfirm = useTwoTapConfirm();
 
-  // Reset profile-scoped filters whenever the user switches to a different pharmacy
   React.useEffect(() => {
     setProfileTab('all');
     setProfileSearch('');
@@ -128,6 +142,11 @@ export function PharmaciesView({
     setPhCategoryId(ph.categoryId);
     setPhError(null);
     setPharmacyModalOpen(true);
+  };
+
+  const openShareStatement = (pharmacyId: string) => {
+    setCopiedStatement(false);
+    setSharePharmacyId(pharmacyId);
   };
 
   const handleSavePharmacy = async (e: React.FormEvent) => {
@@ -223,9 +242,25 @@ export function PharmaciesView({
     }
   };
 
+  const balanceCounts = useMemo(() => {
+    let owesYou = 0;
+    let youOwe = 0;
+    let settled = 0;
+    for (const s of pharmacySummaries) {
+      if (s.netBalance > 0) owesYou += 1;
+      else if (s.netBalance < 0) youOwe += 1;
+      else settled += 1;
+    }
+    return { total: pharmacySummaries.length, owesYou, youOwe, settled };
+  }, [pharmacySummaries]);
+
   const filteredSummaries = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return pharmacySummaries.filter((item) => {
+    const list = pharmacySummaries.filter((item) => {
+      if (balanceFilter === 'owes_you' && item.netBalance <= 0) return false;
+      if (balanceFilter === 'you_owe' && item.netBalance >= 0) return false;
+      if (balanceFilter === 'settled' && item.netBalance !== 0) return false;
+
       if (categoryFilter === 'uncategorized' && item.pharmacy.categoryId) {
         return false;
       }
@@ -243,7 +278,15 @@ export function PharmaciesView({
       }
       return true;
     });
-  }, [pharmacySummaries, categoryFilter, search]);
+
+    return [...list].sort((a, b) => {
+      if (sortMode === 'highest_due') {
+        const diff = Math.abs(b.netBalance) - Math.abs(a.netBalance);
+        if (diff !== 0) return diff;
+      }
+      return a.pharmacy.name.localeCompare(b.pharmacy.name);
+    });
+  }, [pharmacySummaries, balanceFilter, categoryFilter, search, sortMode]);
 
   const activeSummary = useMemo(
     () =>
@@ -252,6 +295,60 @@ export function PharmaciesView({
         : null,
     [pharmacySummaries, selectedPharmacyId],
   );
+
+  const shareSummary: PharmacySummary | null = useMemo(
+    () =>
+      sharePharmacyId
+        ? pharmacySummaries.find((s) => s.pharmacy.id === sharePharmacyId) ?? null
+        : null,
+    [pharmacySummaries, sharePharmacyId],
+  );
+
+  const statementText = useMemo(() => {
+    if (!shareSummary) return '';
+    return buildPharmacyStatementText({
+      summary: shareSummary,
+      transactions,
+      currencySymbol,
+      language,
+      todayDateStr: getTodayDateString(),
+    });
+  }, [shareSummary, transactions, currencySymbol, language]);
+
+  const whatsappUrl = useMemo(() => {
+    if (!shareSummary || !statementText) return '';
+    return buildWhatsAppShareUrl(shareSummary.pharmacy.phone, statementText);
+  }, [shareSummary, statementText]);
+
+  const canNativeShare =
+    typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+
+  const handleCopyStatement = async () => {
+    if (!statementText) return;
+    try {
+      await navigator.clipboard.writeText(statementText);
+      setCopiedStatement(true);
+      showToast(language === 'bn' ? 'হিসাব কপি হয়েছে' : 'Statement copied');
+      window.setTimeout(() => setCopiedStatement(false), 2000);
+    } catch {
+      showToast(
+        language === 'bn' ? 'কপি করা যায়নি, লেখা সিলেক্ট করে কপি করুন' : 'Could not copy automatically',
+        'error',
+      );
+    }
+  };
+
+  const handleNativeShare = async () => {
+    if (!statementText || !shareSummary || !canNativeShare) return;
+    try {
+      await navigator.share({
+        title: `${shareSummary.pharmacy.name} — MEDI list`,
+        text: statementText,
+      });
+    } catch {
+      // User dismissed share sheet; ignore silently
+    }
+  };
 
   const hasUncategorized = useMemo(
     () => pharmacySummaries.some((s) => !s.pharmacy.categoryId),
@@ -286,6 +383,72 @@ export function PharmaciesView({
     profileTab,
     transactions,
   ]);
+
+  const renderShareModal = () => (
+    <Modal
+      open={Boolean(shareSummary)}
+      onClose={() => setSharePharmacyId(null)}
+      title={language === 'bn' ? 'ফার্মেসির হিসাব শেয়ার' : 'Share Pharmacy Statement'}
+      subtitle={shareSummary ? shareSummary.pharmacy.name : undefined}
+    >
+      {shareSummary && (
+        <div className="space-y-3.5">
+          <div
+            data-testid="statement-preview"
+            className="p-3.5 rounded-2xl bg-[#F4F7F9] dark:bg-[#0B0E11] border border-[#E2E8F0] dark:border-[#232934] text-[12px] leading-relaxed text-[#0F172A] dark:text-[#E2E8F0] whitespace-pre-wrap select-all max-h-[260px] overflow-y-auto tabular-nums"
+          >
+            {statementText}
+          </div>
+
+          <div className={`grid ${canNativeShare ? 'grid-cols-3' : 'grid-cols-2'} gap-2`}>
+            <button
+              type="button"
+              data-testid="copy-statement-btn"
+              onClick={() => void handleCopyStatement()}
+              className="min-h-[44px] px-3 py-2 rounded-xl border border-[#E2E8F0] dark:border-[#232934] bg-white dark:bg-[#151920] text-[#0F172A] dark:text-[#F8FAFC] text-xs font-semibold inline-flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer"
+            >
+              {copiedStatement ? (
+                <Check className="w-4 h-4 text-[#059669] dark:text-[#34D399]" />
+              ) : (
+                <Copy className="w-4 h-4 text-[#0F766E] dark:text-[#2DD4BF]" />
+              )}
+              <span>
+                {copiedStatement
+                  ? language === 'bn'
+                    ? 'কপি হয়েছে'
+                    : 'Copied'
+                  : language === 'bn'
+                    ? 'কপি করুন'
+                    : 'Copy'}
+              </span>
+            </button>
+
+            <a
+              data-testid="whatsapp-share-link"
+              href={whatsappUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="min-h-[44px] px-3 py-2 rounded-xl bg-gradient-to-r from-[#059669] to-[#047857] text-white text-xs font-semibold shadow-sm shadow-[#059669]/25 inline-flex items-center justify-center gap-1.5 active:scale-95 transition-all"
+            >
+              <MessageCircle className="w-4 h-4 shrink-0" />
+              <span>WhatsApp</span>
+            </a>
+
+            {canNativeShare && (
+              <button
+                type="button"
+                onClick={() => void handleNativeShare()}
+                className="min-h-[44px] px-3 py-2 rounded-xl bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer"
+              >
+                <Share2 className="w-4 h-4 shrink-0" />
+                <span>{language === 'bn' ? 'শেয়ার' : 'Share'}</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+    </Modal>
+  );
 
   const renderPharmacyFormModal = () => (
     <Modal
@@ -429,99 +592,113 @@ export function PharmaciesView({
 
     return (
       <div className="space-y-3.5">
-        {/* Compact Pharmacy Meta Strip (Header already displays Back Arrow + Name) */}
-        <div className="bg-white dark:bg-[#151920] border border-[#E2E8F0] dark:border-[#232934] rounded-2xl p-3.5 flex items-center justify-between gap-2.5">
-          <div className="min-w-0 space-y-1">
-            <h1 className="text-[15px] font-bold text-[#0F172A] dark:text-[#F8FAFC] truncate">
-              {pharmacy.name}
-            </h1>
-            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11.5px] text-[#64748B] dark:text-[#94A3B8]">
-              <span>{pharmacy.categoryName || t.pharmacies.uncategorized}</span>
-              {pharmacy.phone && safePhoneHref && (
-                <a
-                  href={`tel:${safePhoneHref}`}
-                  className="inline-flex items-center gap-1 text-[#0F766E] dark:text-[#2DD4BF] font-medium"
-                >
-                  <Phone className="w-3 h-3" />
-                  {pharmacy.phone}
-                </a>
-              )}
-              {pharmacy.address && (
-                <span className="inline-flex items-center gap-1 truncate max-w-[200px]">
-                  <MapPin className="w-3 h-3 shrink-0" />
-                  <span className="truncate">{pharmacy.address}</span>
-                </span>
-              )}
+        {/* Compact Pharmacy Meta Strip */}
+        <div className="bg-white dark:bg-[#151920] border border-[#E2E8F0] dark:border-[#232934] rounded-2xl p-3.5 space-y-2.5">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0 space-y-1">
+              <h1 className="text-[15px] font-bold text-[#0F172A] dark:text-[#F8FAFC] truncate">
+                {pharmacy.name}
+              </h1>
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11.5px] text-[#64748B] dark:text-[#94A3B8]">
+                <span>{pharmacy.categoryName || t.pharmacies.uncategorized}</span>
+                {pharmacy.phone && safePhoneHref && (
+                  <a
+                    href={`tel:${safePhoneHref}`}
+                    className="inline-flex items-center gap-1 text-[#0F766E] dark:text-[#2DD4BF] font-medium"
+                  >
+                    <Phone className="w-3 h-3" />
+                    {pharmacy.phone}
+                  </a>
+                )}
+                {pharmacy.address && (
+                  <span className="inline-flex items-center gap-1 truncate max-w-[200px]">
+                    <MapPin className="w-3 h-3 shrink-0" />
+                    <span className="truncate">{pharmacy.address}</span>
+                  </span>
+                )}
+              </div>
             </div>
-          </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => openEditPharmacyModal(pharmacy)}
               aria-label={`${t.pharmacies.editPharmacy} ${pharmacy.name}`}
-              className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl border border-[#E2E8F0] dark:border-[#232934] text-[#475569] dark:text-[#CBD5E1] active:scale-95 transition-all cursor-pointer"
+              className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl border border-[#E2E8F0] dark:border-[#232934] text-[#475569] dark:text-[#CBD5E1] active:scale-95 transition-all shrink-0 cursor-pointer"
             >
               <Edit3 className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#EEF2F6] dark:border-[#202631]">
+            <button
+              type="button"
+              data-testid="profile-share-statement-btn"
+              onClick={() => openShareStatement(pharmacy.id)}
+              className="min-h-[38px] px-3 rounded-xl border border-[#0F766E]/25 dark:border-[#2DD4BF]/25 bg-[#F0FDFA] dark:bg-[#0D2224] text-[#0F766E] dark:text-[#2DD4BF] text-xs font-semibold inline-flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer"
+            >
+              <Share2 className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">
+                {language === 'bn' ? 'হিসাব শেয়ার' : 'Share Statement'}
+              </span>
             </button>
             <button
               type="button"
               onClick={() => onOpenAddTransaction(pharmacy.id)}
-              className="min-h-[38px] px-3 rounded-xl bg-gradient-to-r from-[#0F766E] to-[#0B5D6B] hover:from-[#115E59] hover:to-[#0A4F5C] text-white text-xs font-semibold shadow-sm shadow-[#0F766E]/25 inline-flex items-center gap-1 active:scale-95 transition-all cursor-pointer"
+              className="min-h-[38px] px-3 rounded-xl bg-gradient-to-r from-[#0F766E] to-[#0B5D6B] hover:from-[#115E59] hover:to-[#0A4F5C] text-white text-xs font-semibold shadow-sm shadow-[#0F766E]/25 inline-flex items-center justify-center gap-1 active:scale-95 transition-all cursor-pointer"
             >
-              <Plus className="w-3.5 h-3.5" />
-              {t.nav.quickAdd}
+              <Plus className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">{t.nav.quickAdd}</span>
             </button>
           </div>
         </div>
 
-        {/* Profile 3-Card Financial Summary (2-Up + Net Balance Hero) */}
+        {/* Profile 3-Card Financial Summary (2-Up + Non-Wrapping Net Balance Hero) */}
         <section className="space-y-2.5">
           <div className="grid grid-cols-2 gap-2.5 animate-stagger-1">
             <div className="bg-gradient-to-br from-[#F0FDF4]/85 via-white to-white dark:from-[#07231B]/80 dark:via-[#151920] dark:to-[#151920] border border-[#059669]/20 dark:border-[#34D399]/20 rounded-2xl p-3.5 space-y-1.5 shadow-[0_3px_12px_rgba(5,150,105,0.06)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.24)]">
               <div className="flex items-center justify-between gap-1">
-                <span className="text-[11.5px] font-medium text-[#64748B] dark:text-[#94A3B8] truncate">
+                <span className="text-[11px] font-medium text-[#64748B] dark:text-[#94A3B8] truncate">
                   {t.pharmacies.profileReceivable}
                 </span>
                 <span className="w-6 h-6 rounded-lg bg-[#059669]/12 dark:bg-[#34D399]/18 flex items-center justify-center shrink-0">
                   <ArrowUpRight className="w-3.5 h-3.5 text-[#059669] dark:text-[#34D399]" />
                 </span>
               </div>
-              <p className="text-lg font-bold tabular-nums text-[#059669] dark:text-[#34D399] truncate">
+              <p className="text-[18px] font-bold tabular-nums text-[#059669] dark:text-[#34D399] truncate">
                 {formatMoney(totalReceivable, currencySymbol, language)}
               </p>
             </div>
             <div className="bg-gradient-to-br from-[#FEF2F2]/85 via-white to-white dark:from-[#240E14]/80 dark:via-[#151920] dark:to-[#151920] border border-[#DC2626]/20 dark:border-[#FB7185]/20 rounded-2xl p-3.5 space-y-1.5 shadow-[0_3px_12px_rgba(220,38,38,0.06)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.24)]">
               <div className="flex items-center justify-between gap-1">
-                <span className="text-[11.5px] font-medium text-[#64748B] dark:text-[#94A3B8] truncate">
+                <span className="text-[11px] font-medium text-[#64748B] dark:text-[#94A3B8] truncate">
                   {t.pharmacies.profilePayable}
                 </span>
                 <span className="w-6 h-6 rounded-lg bg-[#DC2626]/12 dark:bg-[#FB7185]/18 flex items-center justify-center shrink-0">
                   <ArrowDownLeft className="w-3.5 h-3.5 text-[#DC2626] dark:text-[#FB7185]" />
                 </span>
               </div>
-              <p className="text-lg font-bold tabular-nums text-[#DC2626] dark:text-[#FB7185] truncate">
+              <p className="text-[18px] font-bold tabular-nums text-[#DC2626] dark:text-[#FB7185] truncate">
                 {formatMoney(totalPayable, currencySymbol, language)}
               </p>
             </div>
           </div>
 
           <div
-            className={`border ${netCardSurface} rounded-2xl px-4 py-3.5 flex items-center justify-between gap-3 shadow-[0_4px_14px_rgba(15,23,42,0.05)] dark:shadow-[0_6px_18px_rgba(0,0,0,0.28)] animate-stagger-2`}
+            className={`border ${netCardSurface} rounded-2xl px-4 py-3.5 space-y-1.5 shadow-[0_4px_14px_rgba(15,23,42,0.05)] dark:shadow-[0_6px_18px_rgba(0,0,0,0.28)] animate-stagger-2`}
           >
-            <div className="min-w-0 space-y-0.5">
-              <div className="flex items-center gap-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
                 <Scale className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF] shrink-0" />
-                <span className="text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
+                <span className="text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC] whitespace-nowrap">
                   {t.pharmacies.profileNet}
                 </span>
               </div>
-              <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] leading-snug">
-                {mutualSentence}
+              <p className={`text-xl font-bold tabular-nums shrink-0 ${netColor}`}>
+                {formatMoney(netBalance, currencySymbol, language, { signed: true })}
               </p>
             </div>
-            <p className={`text-xl font-bold tabular-nums shrink-0 ${netColor}`}>
-              {formatMoney(netBalance, currencySymbol, language, { signed: true })}
+            <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] leading-snug">
+              {mutualSentence}
             </p>
           </div>
         </section>
@@ -632,23 +809,51 @@ export function PharmaciesView({
             <div className="divide-y divide-[#EEF2F6] dark:divide-[#202631]">
               {profileTransactions.map((tx) => {
                 const isGiven = tx.type === 'given';
-                const statusColor =
-                  tx.paymentStatus === 'paid'
+                const isUnpriced = tx.totalAmount === null;
+                const isPaid = tx.paymentStatus === 'paid';
+                const hasDue = !isUnpriced && tx.remainingAmount > 0;
+                const primaryAmountText = isUnpriced
+                  ? language === 'bn'
+                    ? 'দাম বাকি'
+                    : 'No price'
+                  : isPaid
+                    ? formatMoney(tx.totalAmount ?? 0, currencySymbol, language)
+                    : `${isGiven ? '+' : '-'}${formatMoney(tx.remainingAmount, currencySymbol, language)}`;
+
+                const primaryColor = isUnpriced
+                  ? 'text-[#D97706] dark:text-[#FBBF24]'
+                  : isPaid
                     ? 'text-[#059669] dark:text-[#34D399]'
-                    : tx.paymentStatus === 'partial'
-                      ? 'text-[#D97706] dark:text-[#FBBF24]'
-                      : tx.paymentStatus === 'unpaid'
-                        ? 'text-[#DC2626] dark:text-[#FB7185]'
-                        : 'text-[#64748B] dark:text-[#94A3B8]';
+                    : isGiven
+                      ? 'text-[#059669] dark:text-[#34D399]'
+                      : 'text-[#DC2626] dark:text-[#FB7185]';
+
+                const whoLabel = isUnpriced
+                  ? language === 'bn'
+                    ? 'দাম যোগ করুন'
+                    : 'Add price'
+                  : isPaid
+                    ? language === 'bn'
+                      ? 'পরিশোধিত'
+                      : 'Settled'
+                    : isGiven
+                      ? language === 'bn'
+                        ? 'আপনি পাবেন'
+                        : 'Owes you'
+                      : language === 'bn'
+                        ? 'আপনি দেবেন'
+                        : 'You owe';
 
                 return (
-                  <button
+                  <div
                     key={tx.id}
-                    type="button"
-                    onClick={() => onSelectTransaction(tx)}
-                    className="w-full px-3.5 py-3.5 flex items-center justify-between gap-3 text-left active:bg-[#F4F7F9] dark:active:bg-[#1C212B] transition-colors cursor-pointer"
+                    className="px-3.5 py-3 flex items-center justify-between gap-2.5 hover:bg-[#F8FAFC] dark:hover:bg-[#1A202A] transition-colors"
                   >
-                    <div className="flex items-start gap-2.5 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => onSelectTransaction(tx, 'overview')}
+                      className="flex items-start gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
+                    >
                       <div
                         className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
                           isGiven
@@ -662,7 +867,7 @@ export function PharmaciesView({
                           <ArrowDownLeft className="w-4 h-4" />
                         )}
                       </div>
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <p className="text-[13.5px] font-semibold text-[#0F172A] dark:text-[#F8FAFC] truncate">
                           {tx.medicineName}{' '}
                           <span className="font-normal text-[#64748B] dark:text-[#94A3B8] tabular-nums">
@@ -675,31 +880,50 @@ export function PharmaciesView({
                           {formatDateDisplay(tx.transactionDate, language)}
                           {tx.editCount > 0 ? ` · ${t.transactions.editedBadge}` : ''}
                         </p>
-                        {tx.notes && (
-                          <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] mt-0.5 truncate">
-                            {tx.notes}
-                          </p>
-                        )}
                       </div>
-                    </div>
+                    </button>
 
-                    <div className="text-right shrink-0 space-y-0.5">
-                      <p className="text-[13.5px] font-bold tabular-nums text-[#0F172A] dark:text-[#F8FAFC]">
-                        {tx.totalAmount !== null
-                          ? formatMoney(tx.totalAmount, currencySymbol, language)
-                          : t.transactions.noAmountShort}
-                      </p>
-                      {tx.totalAmount !== null && tx.remainingAmount > 0 && tx.paidAmount > 0 && (
-                        <p className="text-[10.5px] text-[#64748B] dark:text-[#94A3B8] tabular-nums">
-                          {t.transactions.colRemaining}:{' '}
-                          {formatMoney(tx.remainingAmount, currencySymbol, language)}
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => onSelectTransaction(tx, 'overview')}
+                        className="text-right cursor-pointer"
+                      >
+                        <p className={`text-[13.5px] font-bold tabular-nums ${primaryColor}`}>
+                          {primaryAmountText}
                         </p>
+                        <p className={`text-[10.5px] font-semibold ${primaryColor}`}>{whoLabel}</p>
+                      </button>
+
+                      {(hasDue || isUnpriced) && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onSelectTransaction(tx, isUnpriced ? 'edit_tx' : 'add_payment')
+                          }
+                          className={`min-h-[32px] px-2.5 py-1 rounded-xl text-[11px] font-semibold active:scale-95 transition-all whitespace-nowrap cursor-pointer ${
+                            isUnpriced
+                              ? 'bg-[#D97706]/12 text-[#B45309] dark:text-[#FBBF24]'
+                              : isGiven
+                                ? 'bg-[#059669]/12 text-[#059669] dark:text-[#34D399]'
+                                : 'bg-[#DC2626]/12 text-[#DC2626] dark:text-[#FB7185]'
+                          }`}
+                        >
+                          {isUnpriced
+                            ? language === 'bn'
+                              ? 'দাম দিন'
+                              : 'Price'
+                            : isGiven
+                              ? language === 'bn'
+                                ? 'আদায়'
+                                : 'Collect'
+                              : language === 'bn'
+                                ? 'পরিশোধ'
+                                : 'Pay'}
+                        </button>
                       )}
-                      <p className={`text-[10.5px] font-semibold ${statusColor}`}>
-                        {getStatusLabel(tx.paymentStatus, language)}
-                      </p>
                     </div>
-                  </button>
+                  </div>
                 );
               })}
             </div>
@@ -707,13 +931,14 @@ export function PharmaciesView({
         </section>
 
         {renderPharmacyFormModal()}
+        {renderShareModal()}
       </div>
     );
   }
 
   // --- PHARMACIES LIST VIEW (Phone-Native) ---
   return (
-    <div className="space-y-3.5">
+    <div className="space-y-3">
       <h1 className="sr-only">{t.pharmacies.title}</h1>
 
       {/* Compact Action Strip */}
@@ -739,9 +964,9 @@ export function PharmaciesView({
         </button>
       </div>
 
-      {/* Search + Horizontal Category Chips */}
-      <div className="space-y-2.5">
-        <div className="relative">
+      {/* Search + Sort Toggle */}
+      <div className="flex items-center gap-2">
+        <div className="relative flex-1 min-w-0">
           <Search className="w-4 h-4 text-[#64748B] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="search"
@@ -749,18 +974,90 @@ export function PharmaciesView({
             onChange={(e) => setSearch(e.target.value)}
             placeholder={t.pharmacies.searchPlaceholder}
             aria-label={t.pharmacies.searchPlaceholder}
-            className="w-full min-h-[44px] pl-10 pr-3.5 py-2 rounded-2xl border border-[#E2E8F0] dark:border-[#232934] bg-white dark:bg-[#151920] text-sm text-[#0F172A] dark:text-[#F8FAFC] placeholder:text-[#94A3B8] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/30 focus:border-[#0F766E]"
+            className="w-full min-h-[42px] pl-10 pr-3 py-2 rounded-2xl border border-[#E2E8F0] dark:border-[#232934] bg-white dark:bg-[#151920] text-sm text-[#0F172A] dark:text-[#F8FAFC] placeholder:text-[#94A3B8] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/30 focus:border-[#0F766E]"
           />
         </div>
+        <button
+          type="button"
+          data-testid="pharmacy-sort-toggle"
+          onClick={() =>
+            setSortMode((m) => (m === 'highest_due' ? 'alpha' : 'highest_due'))
+          }
+          aria-label={language === 'bn' ? 'সাজানোর ধরন বদলান' : 'Toggle sort order'}
+          className="min-h-[42px] px-3 rounded-2xl border border-[#E2E8F0] dark:border-[#232934] bg-white dark:bg-[#151920] text-xs font-semibold text-[#334155] dark:text-[#CBD5E1] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-95 transition-all cursor-pointer"
+        >
+          <ArrowUpDown className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF]" />
+          <span>
+            {sortMode === 'highest_due'
+              ? language === 'bn'
+                ? 'বাকি বেশি'
+                : 'Due'
+              : 'A–Z'}
+          </span>
+        </button>
+      </div>
 
+      {/* Balance Status Filter Bar */}
+      <div
+        role="tablist"
+        aria-label={language === 'bn' ? 'বাকি ফিল্টার' : 'Filter by due balance'}
+        className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
+      >
+        {(
+          [
+            {
+              id: 'all',
+              label: language === 'bn' ? 'সব' : 'All',
+              count: balanceCounts.total,
+            },
+            {
+              id: 'owes_you',
+              label: language === 'bn' ? 'যারা দেবে' : 'Owes You',
+              count: balanceCounts.owesYou,
+            },
+            {
+              id: 'you_owe',
+              label: language === 'bn' ? 'যাদের দেবেন' : 'You Owe',
+              count: balanceCounts.youOwe,
+            },
+            {
+              id: 'settled',
+              label: language === 'bn' ? 'ক্লিয়ার' : 'Settled',
+              count: balanceCounts.settled,
+            },
+          ] as const
+        ).map((tab) => {
+          const active = balanceFilter === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              data-testid={`pharmacy-filter-${tab.id}`}
+              onClick={() => setBalanceFilter(tab.id)}
+              className={`min-h-[34px] px-3 py-1 rounded-xl text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer tabular-nums ${
+                active
+                  ? 'bg-[#0F766E] text-white shadow-xs'
+                  : 'bg-white dark:bg-[#151920] border border-[#E2E8F0] dark:border-[#232934] text-[#475569] dark:text-[#CBD5E1]'
+              }`}
+            >
+              {tab.label} ({formatQuantity(tab.count, language)})
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Category Chips (shown only when categories exist) */}
+      {categories.length > 0 && (
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
           <button
             type="button"
             onClick={() => setCategoryFilter('all')}
-            className={`min-h-[34px] px-3 py-1 rounded-xl text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
+            className={`min-h-[30px] px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all whitespace-nowrap cursor-pointer ${
               categoryFilter === 'all'
-                ? 'bg-[#0F766E] text-white shadow-xs'
-                : 'bg-white dark:bg-[#151920] border border-[#E2E8F0] dark:border-[#232934] text-[#475569] dark:text-[#CBD5E1]'
+                ? 'bg-[#0F172A] dark:bg-[#F8FAFC] text-white dark:text-[#0F172A]'
+                : 'bg-[#F1F5F9] dark:bg-[#1A202A] text-[#64748B] dark:text-[#94A3B8]'
             }`}
           >
             {t.pharmacies.allCategories}
@@ -770,10 +1067,10 @@ export function PharmaciesView({
               key={cat.id}
               type="button"
               onClick={() => setCategoryFilter(cat.id)}
-              className={`min-h-[34px] px-3 py-1 rounded-xl text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
+              className={`min-h-[30px] px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all whitespace-nowrap cursor-pointer ${
                 categoryFilter === cat.id
-                  ? 'bg-[#0F766E] text-white shadow-xs'
-                  : 'bg-white dark:bg-[#151920] border border-[#E2E8F0] dark:border-[#232934] text-[#475569] dark:text-[#CBD5E1]'
+                  ? 'bg-[#0F172A] dark:bg-[#F8FAFC] text-white dark:text-[#0F172A]'
+                  : 'bg-[#F1F5F9] dark:bg-[#1A202A] text-[#64748B] dark:text-[#94A3B8]'
               }`}
             >
               {cat.name}
@@ -783,17 +1080,17 @@ export function PharmaciesView({
             <button
               type="button"
               onClick={() => setCategoryFilter('uncategorized')}
-              className={`min-h-[34px] px-3 py-1 rounded-xl text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
+              className={`min-h-[30px] px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all whitespace-nowrap cursor-pointer ${
                 categoryFilter === 'uncategorized'
-                  ? 'bg-[#0F766E] text-white shadow-xs'
-                  : 'bg-white dark:bg-[#151920] border border-[#E2E8F0] dark:border-[#232934] text-[#475569] dark:text-[#CBD5E1]'
+                  ? 'bg-[#0F172A] dark:bg-[#F8FAFC] text-white dark:text-[#0F172A]'
+                  : 'bg-[#F1F5F9] dark:bg-[#1A202A] text-[#64748B] dark:text-[#94A3B8]'
               }`}
             >
               {t.pharmacies.uncategorized}
             </button>
           )}
         </div>
-      </div>
+      )}
 
       {/* Single-Column Phone Pharmacy Cards */}
       {filteredSummaries.length === 0 ? (
@@ -809,13 +1106,27 @@ export function PharmaciesView({
               {t.pharmacies.emptyDesc}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={openCreatePharmacyModal}
-            className="min-h-[42px] px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-semibold cursor-pointer"
-          >
-            {t.pharmacies.addPharmacy}
-          </button>
+          {balanceFilter !== 'all' || categoryFilter !== 'all' || search.trim() ? (
+            <button
+              type="button"
+              onClick={() => {
+                setBalanceFilter('all');
+                setCategoryFilter('all');
+                setSearch('');
+              }}
+              className="min-h-[40px] px-4 py-2 rounded-xl border border-[#E2E8F0] dark:border-[#232934] text-xs font-semibold text-[#0F766E] dark:text-[#2DD4BF] cursor-pointer"
+            >
+              {language === 'bn' ? 'সব ফার্মেসি দেখুন' : 'Show all pharmacies'}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={openCreatePharmacyModal}
+              className="min-h-[42px] px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-semibold cursor-pointer"
+            >
+              {t.pharmacies.addPharmacy}
+            </button>
+          )}
         </div>
       ) : (
         <div className="space-y-2.5">
@@ -828,17 +1139,22 @@ export function PharmaciesView({
                   : 'text-[#64748B] dark:text-[#94A3B8]';
             const statusText =
               item.netBalance > 0
-                ? t.pharmacies.owesYou
+                ? language === 'bn'
+                  ? 'আপনি পাবেন'
+                  : t.pharmacies.owesYou
                 : item.netBalance < 0
-                  ? t.pharmacies.youOwe
+                  ? language === 'bn'
+                    ? 'আপনি দেবেন'
+                    : t.pharmacies.youOwe
                   : t.pharmacies.settled;
+            const safePhoneHref = sanitizePhoneHref(item.pharmacy.phone);
 
             return (
               <div
                 key={item.pharmacy.id}
-                className="bg-white dark:bg-[#151920] border border-[#E2E8F0]/90 dark:border-[#252C38] hover:border-[#0F766E]/35 dark:hover:border-[#2DD4BF]/35 rounded-2xl p-3.5 space-y-3 shadow-[0_2px_10px_rgba(15,23,42,0.04)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.22)] transition-all duration-150"
+                className="bg-white dark:bg-[#151920] border border-[#E2E8F0]/90 dark:border-[#252C38] hover:border-[#0F766E]/35 dark:hover:border-[#2DD4BF]/35 rounded-2xl p-3.5 space-y-2.5 shadow-[0_2px_10px_rgba(15,23,42,0.04)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.22)] transition-all duration-150"
               >
-                <div className="flex items-start justify-between gap-2">
+                <div className="flex items-start justify-between gap-1.5">
                   <button
                     type="button"
                     onClick={() => onSelectPharmacy(item.pharmacy.id)}
@@ -850,15 +1166,17 @@ export function PharmaciesView({
                     <p className="text-[11.5px] text-[#64748B] dark:text-[#94A3B8] mt-0.5 truncate tabular-nums">
                       {item.pharmacy.categoryName || t.pharmacies.uncategorized}
                       {' · '}
-                      {formatQuantity(item.transactionCount, language)} {t.pharmacies.transactionsCount}
+                      {formatQuantity(item.transactionCount, language)}{' '}
+                      {t.pharmacies.transactionsCount}
                     </p>
                   </button>
+
                   <div className="flex items-center gap-0.5 shrink-0">
                     <button
                       type="button"
                       onClick={() => openEditPharmacyModal(item.pharmacy)}
                       aria-label={`${t.pharmacies.editPharmacy} ${item.pharmacy.name}`}
-                      className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-[#64748B] hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:text-white active:bg-[#F1F5F9] dark:active:bg-[#222833] cursor-pointer"
+                      className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl text-[#64748B] hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:text-white active:bg-[#F1F5F9] dark:active:bg-[#222833] cursor-pointer"
                     >
                       <Edit3 className="w-4 h-4" />
                     </button>
@@ -868,7 +1186,7 @@ export function PharmaciesView({
                         void handleDeletePharmacy(item.pharmacy, item.transactionCount > 0)
                       }
                       aria-label={`${t.pharmacies.deletePharmacy} ${item.pharmacy.name}`}
-                      className={`min-w-[44px] min-h-[44px] px-2 flex items-center justify-center rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                      className={`min-w-[36px] min-h-[36px] px-1.5 flex items-center justify-center rounded-xl text-xs font-semibold transition-all cursor-pointer ${
                         item.transactionCount > 0
                           ? 'text-[#CBD5E1] dark:text-[#334155]'
                           : pharmacyDeleteConfirm.armedId === item.pharmacy.id
@@ -885,10 +1203,10 @@ export function PharmaciesView({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2.5 pt-2.5 border-t border-[#EEF2F6] dark:border-[#202631]">
+                <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-[#EEF2F6] dark:border-[#202631]">
                   <div>
                     <span className="block text-[10.5px] text-[#64748B] dark:text-[#94A3B8]">
-                      {t.pharmacies.profileReceivable}
+                      {language === 'bn' ? 'পাওনা' : 'You Get'}
                     </span>
                     <span className="text-[13.5px] font-bold tabular-nums text-[#059669] dark:text-[#34D399]">
                       {formatMoney(item.totalReceivable, currencySymbol, language)}
@@ -896,7 +1214,7 @@ export function PharmaciesView({
                   </div>
                   <div>
                     <span className="block text-[10.5px] text-[#64748B] dark:text-[#94A3B8]">
-                      {t.pharmacies.profilePayable}
+                      {language === 'bn' ? 'দেনা' : 'You Owe'}
                     </span>
                     <span className="text-[13.5px] font-bold tabular-nums text-[#DC2626] dark:text-[#FB7185]">
                       {formatMoney(item.totalPayable, currencySymbol, language)}
@@ -904,23 +1222,51 @@ export function PharmaciesView({
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => onSelectPharmacy(item.pharmacy.id)}
-                  className="w-full pt-2.5 border-t border-[#EEF2F6] dark:border-[#202631] flex items-center justify-between gap-2 text-left active:opacity-75 cursor-pointer"
-                >
-                  <div>
-                    <span className="block text-[10.5px] text-[#64748B] dark:text-[#94A3B8]">
-                      {t.pharmacies.profileNet} · {statusText}
+                <div className="pt-2 border-t border-[#EEF2F6] dark:border-[#202631] flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onSelectPharmacy(item.pharmacy.id)}
+                    className="min-w-0 flex-1 text-left active:opacity-75 cursor-pointer"
+                  >
+                    <span className="block text-[10.5px] text-[#64748B] dark:text-[#94A3B8] truncate">
+                      {t.pharmacies.profileNet} ·{' '}
+                      <span className={`font-semibold ${netClass}`}>{statusText}</span>
                     </span>
                     <span className={`text-[15px] font-bold tabular-nums ${netClass}`}>
                       {formatMoney(item.netBalance, currencySymbol, language, {
                         signed: true,
                       })}
                     </span>
+                  </button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {safePhoneHref && (
+                      <a
+                        href={`tel:${safePhoneHref}`}
+                        aria-label={`${language === 'bn' ? 'কল করুন' : 'Call'} ${item.pharmacy.name}`}
+                        className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl border border-[#E2E8F0] dark:border-[#232934] bg-[#F8FAFC] dark:bg-[#0B0E11] text-[#0F766E] dark:text-[#2DD4BF] active:scale-95 transition-all"
+                      >
+                        <Phone className="w-3.5 h-3.5" />
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      data-testid={`share-pharmacy-${item.pharmacy.id}`}
+                      onClick={() => openShareStatement(item.pharmacy.id)}
+                      aria-label={`${language === 'bn' ? 'হিসাব শেয়ার' : 'Share statement'} ${item.pharmacy.name}`}
+                      className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl border border-[#0F766E]/25 dark:border-[#2DD4BF]/25 bg-[#F0FDFA] dark:bg-[#0D2224] text-[#0F766E] dark:text-[#2DD4BF] active:scale-95 transition-all cursor-pointer"
+                    >
+                      <Share2 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onSelectPharmacy(item.pharmacy.id)}
+                      aria-label={`${language === 'bn' ? 'বিস্তারিত দেখুন' : 'Open ledger'} ${item.pharmacy.name}`}
+                      className="min-w-[32px] min-h-[36px] flex items-center justify-center rounded-xl text-[#94A3B8] active:opacity-70 cursor-pointer"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
                   </div>
-                  <ChevronRight className="w-4 h-4 text-[#94A3B8]" />
-                </button>
+                </div>
               </div>
             );
           })}
@@ -928,6 +1274,7 @@ export function PharmaciesView({
       )}
 
       {renderPharmacyFormModal()}
+      {renderShareModal()}
 
       {/* Custom Categories Modal */}
       <Modal

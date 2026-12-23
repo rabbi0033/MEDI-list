@@ -4,6 +4,7 @@ import { useLedger } from '../context/LedgerContext';
 import { useTwoTapConfirm } from '../hooks/useTwoTapConfirm';
 import { formatQuantity } from '../i18n/translations';
 import type { MedicineRecord } from '../types/ledger';
+import { aggregateMedicineFlow } from '../utils/ledgerInsights';
 import { Modal } from './Modal';
 
 interface MedicinesViewProps {
@@ -36,14 +37,7 @@ export function MedicinesView({
   const [submitting, setSubmitting] = useState(false);
   const deleteConfirm = useTwoTapConfirm();
 
-  const usageMap = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const tx of transactions) {
-      const key = tx.medicineId || tx.medicineName.trim().toLowerCase();
-      counts.set(key, (counts.get(key) ?? 0) + 1);
-    }
-    return counts;
-  }, [transactions]);
+  const flowMap = useMemo(() => aggregateMedicineFlow(transactions), [transactions]);
 
   const filteredMedicines = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -155,8 +149,8 @@ export function MedicinesView({
       ) : (
         <div className="bg-white dark:bg-[#151920] border border-[#E2E8F0]/90 dark:border-[#252C38] rounded-2xl overflow-hidden divide-y divide-[#EEF2F6] dark:divide-[#202631] shadow-[0_2px_10px_rgba(15,23,42,0.04)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.22)]">
           {filteredMedicines.map((med) => {
-            const count =
-              usageMap.get(med.id) ?? usageMap.get(med.normalizedName) ?? 0;
+            const flow = flowMap.get(med.id) ?? flowMap.get(med.normalizedName);
+            const count = flow?.totalCount ?? 0;
             const isArmed = deleteConfirm.armedId === med.id;
             return (
               <div
@@ -175,8 +169,28 @@ export function MedicinesView({
                     <p className="text-[13.5px] font-semibold text-[#0F172A] dark:text-[#F8FAFC] truncate">
                       {med.name}
                     </p>
-                    <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] tabular-nums mt-0.5">
-                      {formatQuantity(count, language)} {t.medicines.usageCount}
+                    <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] tabular-nums mt-0.5 truncate">
+                      <span>
+                        {formatQuantity(count, language)} {t.medicines.usageCount}
+                      </span>
+                      {flow && flow.givenQty > 0 && (
+                        <>
+                          {' · '}
+                          <span className="text-[#059669] dark:text-[#34D399] font-medium">
+                            {language === 'bn' ? 'দেওয়া' : 'Given'}{' '}
+                            {formatQuantity(flow.givenQty, language)}
+                          </span>
+                        </>
+                      )}
+                      {flow && flow.receivedQty > 0 && (
+                        <>
+                          {' · '}
+                          <span className="text-[#DC2626] dark:text-[#FB7185] font-medium">
+                            {language === 'bn' ? 'নেওয়া' : 'Recv'}{' '}
+                            {formatQuantity(flow.receivedQty, language)}
+                          </span>
+                        </>
+                      )}
                     </p>
                   </div>
                 </button>

@@ -22,7 +22,7 @@ import { AuthGate } from './components/AuthGate';
 import { DashboardView } from './components/DashboardView';
 import { PharmaciesView } from './components/PharmaciesView';
 import { MedicinesView } from './components/MedicinesView';
-import { TransactionsView } from './components/TransactionsView';
+import { TransactionsView, type QuickActionMode } from './components/TransactionsView';
 import { SettingsView } from './components/SettingsView';
 import { AddTransactionModal } from './components/AddTransactionModal';
 import { TransactionDetailModal } from './components/TransactionDetailModal';
@@ -35,12 +35,19 @@ import {
   registerAndroidBackHandler,
   syncAndroidStatusBar,
 } from './lib/androidBridge';
-import type { EnrichedTransaction, NavTab, PaymentStatus } from './types/ledger';
+import type {
+  EnrichedTransaction,
+  NavTab,
+  PaymentStatus,
+  TransactionType,
+} from './types/ledger';
 
 export interface TransactionFilterPreset {
   key: number;
   search?: string;
   paymentStatus?: PaymentStatus;
+  type?: TransactionType;
+  dueOnly?: boolean;
 }
 
 function AppShell() {
@@ -70,6 +77,8 @@ function AppShell() {
     undefined,
   );
   const [detailTransactionId, setDetailTransactionId] = useState<string | null>(null);
+  const [detailInitialPanel, setDetailInitialPanel] = useState<QuickActionMode>('overview');
+  const [detailOpenKey, setDetailOpenKey] = useState(0);
   const [openAddPharmacySignal, setOpenAddPharmacySignal] = useState(0);
   const [openAddMedicineSignal, setOpenAddMedicineSignal] = useState(0);
   const [txFilterPreset, setTxFilterPreset] = useState<TransactionFilterPreset | null>(null);
@@ -172,12 +181,42 @@ function AppShell() {
     );
   }
 
-  const navItems: Array<{ id: NavTab; label: string; icon: typeof LayoutDashboard }> = [
-    { id: 'dashboard', label: t.nav.dashboard, icon: LayoutDashboard },
-    { id: 'pharmacies', label: t.nav.pharmacies, icon: Building2 },
-    { id: 'medicines', label: t.nav.medicines, icon: Pill },
-    { id: 'transactions', label: t.nav.transactions, icon: ReceiptText },
-    { id: 'settings', label: t.nav.settings, icon: Settings },
+  const navItems: Array<{
+    id: NavTab;
+    label: string;
+    shortLabel: string;
+    icon: typeof LayoutDashboard;
+  }> = [
+    {
+      id: 'dashboard',
+      label: t.nav.dashboard,
+      shortLabel: language === 'bn' ? 'হোম' : 'Home',
+      icon: LayoutDashboard,
+    },
+    {
+      id: 'pharmacies',
+      label: t.nav.pharmacies,
+      shortLabel: language === 'bn' ? 'ফার্মেসি' : 'Pharmacy',
+      icon: Building2,
+    },
+    {
+      id: 'medicines',
+      label: t.nav.medicines,
+      shortLabel: language === 'bn' ? 'ওষুধ' : 'Medicine',
+      icon: Pill,
+    },
+    {
+      id: 'transactions',
+      label: t.nav.transactions,
+      shortLabel: language === 'bn' ? 'লেনদেন' : 'Ledger',
+      icon: ReceiptText,
+    },
+    {
+      id: 'settings',
+      label: t.nav.settings,
+      shortLabel: language === 'bn' ? 'সেটিংস' : 'Settings',
+      icon: Settings,
+    },
   ];
 
   const scrollToTop = () => {
@@ -210,13 +249,32 @@ function AppShell() {
     scrollToTop();
   };
 
-  const handleSelectTransaction = (tx: EnrichedTransaction) => {
+  const handleSelectTransaction = (
+    tx: EnrichedTransaction,
+    initialPanel: QuickActionMode = 'overview',
+  ) => {
+    setDetailInitialPanel(initialPanel);
+    setDetailOpenKey((k) => k + 1);
     setDetailTransactionId(tx.id);
   };
 
   const handleOpenUnpricedTransactions = () => {
     setSelectedPharmacyId(null);
     setTxFilterPreset({ key: Date.now(), paymentStatus: 'no_amount', search: '' });
+    setActiveTab('transactions');
+    scrollToTop();
+  };
+
+  const handleOpenReceivableDues = () => {
+    setSelectedPharmacyId(null);
+    setTxFilterPreset({ key: Date.now(), type: 'given', dueOnly: true, search: '' });
+    setActiveTab('transactions');
+    scrollToTop();
+  };
+
+  const handleOpenPayableDues = () => {
+    setSelectedPharmacyId(null);
+    setTxFilterPreset({ key: Date.now(), type: 'received', dueOnly: true, search: '' });
     setActiveTab('transactions');
     scrollToTop();
   };
@@ -373,88 +431,92 @@ function AppShell() {
         </div>
       )}
 
-      {/* Scrollable Phone Content Area */}
-      <main
-        ref={scrollContainerRef}
-        className="flex-1 min-h-0 overflow-y-auto overscroll-contain no-scrollbar px-3.5 pt-3.5 pb-24"
-      >
-        {dataLoading ? (
-          <div className="space-y-3">
-            <div className="grid grid-cols-2 gap-2.5">
-              <div className="h-[88px] rounded-2xl bg-white dark:bg-[#151920] border border-[#E2E8F0] dark:border-[#232934] animate-pulse" />
-              <div className="h-[88px] rounded-2xl bg-white dark:bg-[#151920] border border-[#E2E8F0] dark:border-[#232934] animate-pulse" />
+      {/* Scrollable Phone Content Area + Floating FAB scoped strictly ABOVE bottom nav */}
+      <div className="relative flex-1 min-h-0 flex flex-col">
+        <main
+          ref={scrollContainerRef}
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain no-scrollbar px-3.5 pt-3.5 pb-20"
+        >
+          {dataLoading ? (
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="h-[88px] rounded-2xl bg-white dark:bg-[#151920] border border-[#E2E8F0] dark:border-[#232934] animate-pulse" />
+                <div className="h-[88px] rounded-2xl bg-white dark:bg-[#151920] border border-[#E2E8F0] dark:border-[#232934] animate-pulse" />
+              </div>
+              <div className="h-[78px] rounded-2xl bg-white dark:bg-[#151920] border border-[#E2E8F0] dark:border-[#232934] animate-pulse" />
+              <div className="h-48 rounded-2xl bg-white dark:bg-[#151920] border border-[#E2E8F0] dark:border-[#232934] animate-pulse" />
             </div>
-            <div className="h-[78px] rounded-2xl bg-white dark:bg-[#151920] border border-[#E2E8F0] dark:border-[#232934] animate-pulse" />
-            <div className="h-48 rounded-2xl bg-white dark:bg-[#151920] border border-[#E2E8F0] dark:border-[#232934] animate-pulse" />
-          </div>
-        ) : (
-          <div key={viewKey} className="animate-view-enter">
-            {activeTab === 'dashboard' && (
-              <DashboardView
-                onOpenAddTransaction={() => handleOpenAddTransaction()}
-                onOpenAddPharmacy={handleOpenAddPharmacy}
-                onSelectPharmacy={handleSelectPharmacyFromDashboard}
-                onSelectTransaction={handleSelectTransaction}
-                onNavigateTab={(tab) => handleTabChange(tab)}
-                onOpenUnpricedTransactions={handleOpenUnpricedTransactions}
-              />
-            )}
-            {activeTab === 'pharmacies' && (
-              <PharmaciesView
-                selectedPharmacyId={selectedPharmacyId}
-                onSelectPharmacy={(id) => {
-                  setSelectedPharmacyId(id);
-                  scrollToTop();
-                }}
-                onOpenAddTransaction={(phId) => handleOpenAddTransaction(phId)}
-                onSelectTransaction={handleSelectTransaction}
-                openAddPharmacySignal={openAddPharmacySignal}
-                onConsumeAddPharmacySignal={() => setOpenAddPharmacySignal(0)}
-              />
-            )}
-            {activeTab === 'medicines' && (
-              <MedicinesView
-                onSelectMedicine={handleOpenMedicineTransactions}
-                openAddMedicineSignal={openAddMedicineSignal}
-                onConsumeAddMedicineSignal={() => setOpenAddMedicineSignal(0)}
-              />
-            )}
-            {activeTab === 'transactions' && (
-              <TransactionsView
-                onOpenAddTransaction={() => handleOpenAddTransaction()}
-                onSelectTransaction={handleSelectTransaction}
-                filterPreset={txFilterPreset}
-              />
-            )}
-            {activeTab === 'settings' && (
-              <SettingsView onOpenInstallHub={() => setInstallHubOpen(true)} />
-            )}
+          ) : (
+            <div key={viewKey} className="animate-view-enter">
+              {activeTab === 'dashboard' && (
+                <DashboardView
+                  onOpenAddTransaction={() => handleOpenAddTransaction()}
+                  onOpenAddPharmacy={handleOpenAddPharmacy}
+                  onSelectPharmacy={handleSelectPharmacyFromDashboard}
+                  onSelectTransaction={handleSelectTransaction}
+                  onNavigateTab={(tab) => handleTabChange(tab)}
+                  onOpenUnpricedTransactions={handleOpenUnpricedTransactions}
+                  onOpenReceivableDues={handleOpenReceivableDues}
+                  onOpenPayableDues={handleOpenPayableDues}
+                />
+              )}
+              {activeTab === 'pharmacies' && (
+                <PharmaciesView
+                  selectedPharmacyId={selectedPharmacyId}
+                  onSelectPharmacy={(id) => {
+                    setSelectedPharmacyId(id);
+                    scrollToTop();
+                  }}
+                  onOpenAddTransaction={(phId) => handleOpenAddTransaction(phId)}
+                  onSelectTransaction={handleSelectTransaction}
+                  openAddPharmacySignal={openAddPharmacySignal}
+                  onConsumeAddPharmacySignal={() => setOpenAddPharmacySignal(0)}
+                />
+              )}
+              {activeTab === 'medicines' && (
+                <MedicinesView
+                  onSelectMedicine={handleOpenMedicineTransactions}
+                  openAddMedicineSignal={openAddMedicineSignal}
+                  onConsumeAddMedicineSignal={() => setOpenAddMedicineSignal(0)}
+                />
+              )}
+              {activeTab === 'transactions' && (
+                <TransactionsView
+                  onOpenAddTransaction={() => handleOpenAddTransaction()}
+                  onSelectTransaction={handleSelectTransaction}
+                  filterPreset={txFilterPreset}
+                />
+              )}
+              {activeTab === 'settings' && (
+                <SettingsView onOpenInstallHub={() => setInstallHubOpen(true)} />
+              )}
+            </div>
+          )}
+        </main>
+
+        {/* Thumb-Zone Floating Primary Action Button — anchored inside content container so it can NEVER collide with bottom nav on any phone */}
+        {showFloatingAdd && (
+          <div className="pointer-events-none absolute bottom-3 right-3.5 z-30">
+            <button
+              type="button"
+              data-testid="floating-action-btn"
+              onClick={floatingAction.onClick}
+              aria-label={floatingAction.ariaLabel}
+              className="pointer-events-auto animate-fab-enter h-11 px-3.5 rounded-2xl bg-gradient-to-r from-[#0F766E] to-[#0B5D6B] hover:from-[#115E59] hover:to-[#0A4F5C] active:scale-[0.94] text-white shadow-[0_8px_22px_rgba(15,118,110,0.34)] inline-flex items-center gap-1.5 text-[12.5px] font-semibold transition-all duration-150 cursor-pointer whitespace-nowrap"
+            >
+              <Plus className="w-[17px] h-[17px] shrink-0" strokeWidth={2.5} />
+              <span>{floatingAction.label}</span>
+            </button>
           </div>
         )}
-      </main>
-
-      {/* Thumb-Zone Floating Primary Action Button (contextual per active tab) */}
-      {showFloatingAdd && (
-        <div className="pointer-events-none absolute bottom-[76px] right-3.5 z-30">
-          <button
-            type="button"
-            data-testid="floating-action-btn"
-            onClick={floatingAction.onClick}
-            aria-label={floatingAction.ariaLabel}
-            className="pointer-events-auto animate-fab-enter h-12 px-4 rounded-2xl bg-gradient-to-r from-[#0F766E] to-[#0B5D6B] hover:from-[#115E59] hover:to-[#0A4F5C] active:scale-[0.94] text-white shadow-[0_10px_24px_rgba(15,118,110,0.34)] inline-flex items-center gap-1.5 text-[13px] font-semibold transition-all duration-150 cursor-pointer"
-          >
-            <Plus className="w-[18px] h-[18px] shrink-0" strokeWidth={2.5} />
-            <span>{floatingAction.label}</span>
-          </button>
-        </div>
-      )}
+      </div>
 
       {/* Fixed 5-Tab Bottom Navigation Bar (pinned to bottom of phone viewport) */}
       <nav
         aria-label="Main navigation"
         className="shrink-0 z-30 bg-white/95 dark:bg-[#151920]/95 backdrop-blur-md border-t border-[#E2E8F0] dark:border-[#232934] pb-safe sm:pb-0"
       >
-        <div className="grid grid-cols-5 h-[62px] px-1">
+        <div className="grid grid-cols-5 h-[60px] px-0.5">
           {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
@@ -464,27 +526,28 @@ function AppShell() {
                 type="button"
                 onClick={() => handleTabChange(item.id)}
                 aria-current={isActive ? 'page' : undefined}
-                className={`flex flex-col items-center justify-center gap-0.5 min-h-[44px] active:scale-95 transition-all duration-150 cursor-pointer ${
+                aria-label={item.label}
+                className={`flex flex-col items-center justify-center gap-0.5 min-h-[44px] px-0.5 active:scale-95 transition-all duration-150 cursor-pointer ${
                   isActive
                     ? 'text-[#0F766E] dark:text-[#2DD4BF]'
                     : 'text-[#64748B] dark:text-[#8A94A6]'
                 }`}
               >
                 <span
-                  className={`w-11 h-7 rounded-xl flex items-center justify-center transition-all duration-200 ${
+                  className={`w-10 h-6.5 rounded-xl flex items-center justify-center transition-all duration-200 ${
                     isActive
                       ? 'bg-[#0F766E]/12 dark:bg-[#2DD4BF]/15 scale-105'
                       : 'bg-transparent scale-100'
                   }`}
                 >
-                  <Icon className="w-[19px] h-[19px]" strokeWidth={isActive ? 2.3 : 1.85} />
+                  <Icon className="w-[18px] h-[18px]" strokeWidth={isActive ? 2.3 : 1.85} />
                 </span>
                 <span
-                  className={`text-[10.5px] leading-[1.35] truncate max-w-[72px] ${
+                  className={`text-[10px] leading-tight tracking-tight whitespace-nowrap ${
                     isActive ? 'font-semibold' : 'font-medium'
                   }`}
                 >
-                  {item.label}
+                  {item.shortLabel}
                 </span>
               </button>
             );
@@ -501,6 +564,8 @@ function AppShell() {
 
       <TransactionDetailModal
         transactionId={detailTransactionId}
+        initialPanel={detailInitialPanel}
+        openKey={detailOpenKey}
         onClose={() => setDetailTransactionId(null)}
       />
 

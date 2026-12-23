@@ -23,8 +23,12 @@ import { getTodayDateString, isValidDateString } from '../utils/validation';
 import { Modal } from './Modal';
 import { DatePickerField } from './DatePickerField';
 
+export type DetailInitialPanel = 'overview' | 'add_payment' | 'edit_tx';
+
 interface TransactionDetailModalProps {
   transactionId: string | null;
+  initialPanel?: DetailInitialPanel;
+  openKey?: number;
   onClose: () => void;
 }
 
@@ -32,6 +36,8 @@ type ActiveSubPanel = 'overview' | 'add_payment' | 'edit_payment' | 'edit_tx';
 
 export function TransactionDetailModal({
   transactionId,
+  initialPanel = 'overview',
+  openKey = 0,
   onClose,
 }: TransactionDetailModalProps) {
   const {
@@ -81,11 +87,38 @@ export function TransactionDetailModal({
   const [adjReason, setAdjReason] = useState('');
 
   useEffect(() => {
-    setPanel('overview');
     setError(null);
     setSubmitting(false);
     setEditingPayment(null);
-  }, [transactionId]);
+    if (!tx) {
+      setPanel('overview');
+      return;
+    }
+    if (initialPanel === 'add_payment' && tx.totalAmount !== null && tx.remainingAmount > 0) {
+      setPayAmountRaw(String(tx.remainingAmount));
+      setPayDate(getTodayDateString());
+      setPayNote('');
+      setPanel('add_payment');
+      return;
+    }
+    if (initialPanel === 'edit_tx') {
+      setCorrectionTab('edit');
+      setEditMedicineName(tx.medicineName);
+      setEditQtyRaw(String(tx.quantity));
+      setEditUnit(tx.unit);
+      setEditTotalRaw(tx.totalAmount !== null ? String(tx.totalAmount) : '');
+      setEditDate(tx.transactionDate);
+      setEditNotes(tx.notes);
+      setEditReason('');
+      setAdjDirection('increase');
+      setAdjAmountRaw('');
+      setAdjReason('');
+      setPanel('edit_tx');
+      return;
+    }
+    setPanel('overview');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transactionId, initialPanel, openKey]);
 
   if (!tx) return null;
 
@@ -936,7 +969,7 @@ export function TransactionDetailModal({
               </button>
             </div>
 
-            {/* Financial Figures Grid + Payment Progress Bar */}
+            {/* Financial Figures Grid + Plain-Language Due Summary + Progress Bar */}
             <div
               className={`p-3.5 rounded-2xl border space-y-3 shadow-[0_2px_10px_rgba(15,23,42,0.04)] ${
                 isGiven
@@ -944,6 +977,37 @@ export function TransactionDetailModal({
                   : 'bg-gradient-to-br from-[#FEF2F2]/80 via-[#F8FAFC] to-white dark:from-[#240E14]/75 dark:via-[#0F141B] dark:to-[#0B0E11] border-[#DC2626]/25 dark:border-[#FB7185]/25'
               }`}
             >
+              {/* Plain-language who-owes-whom summary line */}
+              <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#E2E8F0]/70 dark:border-[#232934]/80">
+                <p
+                  className={`text-xs font-bold leading-snug ${
+                    tx.totalAmount === null
+                      ? 'text-[#D97706] dark:text-[#FBBF24]'
+                      : tx.remainingAmount <= 0
+                        ? 'text-[#059669] dark:text-[#34D399]'
+                        : isGiven
+                          ? 'text-[#059669] dark:text-[#34D399]'
+                          : 'text-[#DC2626] dark:text-[#FB7185]'
+                  }`}
+                >
+                  {tx.totalAmount === null
+                    ? language === 'bn'
+                      ? 'দাম এখনো লেখা হয়নি — হিসাব সম্পূর্ণ করতে দাম যোগ করুন'
+                      : 'Price not added yet — add price to track due'
+                    : tx.remainingAmount <= 0
+                      ? language === 'bn'
+                        ? 'এই লেনদেনের সম্পূর্ণ হিসাব পরিশোধিত'
+                        : 'This exchange is fully settled'
+                      : isGiven
+                        ? language === 'bn'
+                          ? `${tx.pharmacyName} থেকে আপনি আরও ${formatMoney(tx.remainingAmount, currencySymbol, language)} পাবেন`
+                          : `${tx.pharmacyName} owes you ${formatMoney(tx.remainingAmount, currencySymbol, language)}`
+                        : language === 'bn'
+                          ? `${tx.pharmacyName}-কে আপনি আরও ${formatMoney(tx.remainingAmount, currencySymbol, language)} দেবেন`
+                          : `You owe ${tx.pharmacyName} ${formatMoney(tx.remainingAmount, currencySymbol, language)}`}
+                </p>
+              </div>
+
               <div className="grid grid-cols-3 gap-2">
                 <div className="min-w-0">
                   <span className="block text-[10.5px] text-[#64748B] dark:text-[#94A3B8] truncate">
@@ -974,7 +1038,17 @@ export function TransactionDetailModal({
                   <span className="block text-[10.5px] text-[#64748B] dark:text-[#94A3B8] truncate">
                     {t.transactions.remainingAmountLabel}
                   </span>
-                  <span className="text-[15px] font-bold tabular-nums text-[#DC2626] dark:text-[#FB7185] block truncate">
+                  <span
+                    className={`text-[15px] font-bold tabular-nums block truncate ${
+                      tx.totalAmount === null
+                        ? 'text-[#D97706] dark:text-[#FBBF24]'
+                        : tx.remainingAmount <= 0
+                          ? 'text-[#059669] dark:text-[#34D399]'
+                          : isGiven
+                            ? 'text-[#059669] dark:text-[#34D399]'
+                            : 'text-[#DC2626] dark:text-[#FB7185]'
+                    }`}
+                  >
                     {tx.totalAmount !== null
                       ? formatMoney(tx.remainingAmount, currencySymbol, language)
                       : '—'}
