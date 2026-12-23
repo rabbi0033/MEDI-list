@@ -13,6 +13,7 @@ import {
   isFirebaseConfigured,
   testFirestoreConnection,
 } from '../lib/firebase';
+import { isNativeAndroid } from '../lib/androidBridge';
 import {
   createCategoryDoc,
   createMedicineDoc,
@@ -59,6 +60,14 @@ import {
   roundQuantity,
 } from '../utils/accounting';
 import {
+  computeMissingRecordsForTarget,
+  loadLastBackupAt,
+  loadLocalLedgerSnapshot,
+  mergeLedgerSnapshots,
+  saveLastBackupAt,
+  saveLocalLedgerSnapshot,
+} from '../utils/localStore';
+import {
   findDuplicateCategory,
   findDuplicateMedicine,
   findDuplicatePharmacy,
@@ -66,9 +75,9 @@ import {
   normalizeName,
   sanitizeText,
 } from '../utils/validation';
-import { getTranslations, type TranslationDict } from '../i18n/translations';
+import { formatQuantity, getTranslations, type TranslationDict } from '../i18n/translations';
 
-export type SyncStatus = 'synced' | 'syncing' | 'offline' | 'sample' | 'error';
+export type SyncStatus = 'local' | 'synced' | 'syncing' | 'offline' | 'sample' | 'error';
 
 export interface ToastNotice {
   id: string;
@@ -81,6 +90,7 @@ interface LedgerContextValue {
   authReady: boolean;
   user: User | null;
   isAuthorized: boolean;
+  isCloudSignedIn: boolean;
   isSampleMode: boolean;
   authLoading: boolean;
   authError: string | null;
@@ -88,6 +98,11 @@ interface LedgerContextValue {
   signOut: () => Promise<void>;
   enterSampleMode: () => void;
   exitSampleMode: () => void;
+  loadSampleDataIntoLocal: () => Promise<void>;
+
+  // Backup Metadata
+  lastBackupAt: string | null;
+  recordBackupCompleted: () => void;
 
   // Preferences & i18n
   language: AppLanguage;
@@ -226,24 +241,48 @@ function checkInitialSampleQuery(): boolean {
   }
 }
 
+function readInitialLedgerState(sampleOnBoot: boolean) {
+  if (sampleOnBoot) {
+    const sample = createSampleDataset();
+    return {
+      categories: sample.categories,
+      pharmacies: sample.pharmacies,
+      medicines: sample.medicines,
+      transactions: sample.transactions,
+      payments: sample.payments,
+      auditLogs: sample.auditLogs,
+    };
+  }
+  return loadLocalLedgerSnapshot();
+}
+
 export function LedgerProvider({ children }: { children: React.ReactNode }) {
-  const [authReady, setAuthReady] = useState(false);
+  const nativeAndroid = useMemo(() => isNativeAndroid(), []);
+  const initialSample = useMemo(() => checkInitialSampleQuery(), []);
+  const initialData = useMemo(() => readInitialLedgerState(initialSample), [initialSample]);
+
+  const [authReady, setAuthReady] = useState<boolean>(nativeAndroid);
   const [user, setUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
-  const [isSampleMode, setIsSampleMode] = useState<boolean>(checkInitialSampleQuery);
+  const [isSampleMode, setIsSampleMode] = useState<boolean>(initialSample);
 
   const [language, setLanguageState] = useState<AppLanguage>(readInitialLanguage);
   const [theme, setThemeState] = useState<AppTheme>(readInitialTheme);
   const [currencyCode, setCurrencyCodeState] = useState<CurrencyCode>(readInitialCurrency);
+  const [lastBackupAt, setLastBackupAt] = useState<string | null>(loadLastBackupAt);
   const settingsExistRef = useRef(false);
 
-  const [categories, setCategories] = useState<CategoryRecord[]>([]);
-  const [pharmacies, setPharmacies] = useState<PharmacyRecord[]>([]);
-  const [medicines, setMedicines] = useState<MedicineRecord[]>([]);
-  const [rawTransactions, setRawTransactions] = useState<TransactionRecord[]>([]);
-  const [payments, setPayments] = useState<PaymentRecord[]>([]);
-  const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>([]);
+  const [categories, setCategories] = useState<CategoryRecord[]>(initialData.categories);
+  const [pharmacies, setPharmacies] = useState<PharmacyRecord[]>(initialData.pharmacies);
+  const [medicines, setMedicines] = useState<MedicineRecord[]>(initialData.medicines);
+  const [rawTransactions, setRawTransactions] = useState<TransactionRecord[]>(initialData.transactions);
+  const [payments, setPayments] = useState<PaymentRecord[]>(initialData.payments);
+  const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>(initialData.auditLogs);
+
+  const localHydratedRef = useRef<boolean>(!initialSample);
+  const cloudStreamsReadyRef = useRef<boolean>(false);
+  const mergedCloudUidRef = useRef<string | null>(null);
 
   const [dataLoading, setDataLoading] = useState(false);
   const [dataError, setDataError] = useState<string | null>(null);
@@ -268,6 +307,9 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
     );
   }, [user]);
 
+  const isCloudSignedIn = !nativeAndroid && !isSampleMode && Boolean(user && isAuthorized);
+  const isLocalOnly = isSampleMode || !isCloudSignedIn;
+
   const showToast = useCallback((message: string, tone: 'success' | 'error' | 'info' = 'success') => {
     if (toastTimerRef.current) {
       window.clearTimeout(toastTimerRef.current);
@@ -283,6 +325,12 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
       window.clearTimeout(toastTimerRef.current);
     }
     setToast(null);
+  }, []);
+
+  const recordBackupCompleted = useCallback(() => {
+    const iso = new Date().toISOString();
+    saveLastBackupAt(iso);
+    setLastBackupAt(iso);
   }, []);
 
   // Apply theme & language to <html>
@@ -336,17 +384,19 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  // Startup Firestore connectivity check, redirect auth resolution & Auth subscription
+  // Web-only Firebase Auth subscription (never invokes WebView OAuth redirect on native Android)
   useEffect(() => {
-    if (isFirebaseConfigured) {
-      void testFirestoreConnection();
-      void getRedirectResult(auth).catch((error) => {
-        const code = (error as { code?: string })?.code ?? '';
-        if (code && code !== 'auth/no-auth-event') {
-          setAuthError(t.auth.authFailed);
-        }
-      });
+    if (nativeAndroid || !isFirebaseConfigured) {
+      setAuthReady(true);
+      return;
     }
+    void testFirestoreConnection();
+    void getRedirectResult(auth).catch((error) => {
+      const code = (error as { code?: string })?.code ?? '';
+      if (code && code !== 'auth/no-auth-event') {
+        setAuthError(t.auth.authFailed);
+      }
+    });
     const unsub = onAuthStateChanged(auth, (firebaseUser) => {
       setUser(firebaseUser);
       setAuthReady(true);
@@ -355,11 +405,37 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
       }
     });
     return unsub;
-  }, [t.auth.authFailed]);
+  }, [nativeAndroid, t.auth.authFailed]);
 
-  // Data loading: either isolated Sample Preview OR real Firestore live listeners
+  // Persist local ledger snapshot automatically on every real local change (and mirror synced cloud snapshots)
+  useEffect(() => {
+    if (isSampleMode) return;
+    if (!isCloudSignedIn && !localHydratedRef.current) return;
+    if (isCloudSignedIn && !cloudStreamsReadyRef.current) return;
+    saveLocalLedgerSnapshot({
+      categories,
+      pharmacies,
+      medicines,
+      transactions: rawTransactions,
+      payments,
+      auditLogs,
+    });
+  }, [
+    isSampleMode,
+    isCloudSignedIn,
+    categories,
+    pharmacies,
+    medicines,
+    rawTransactions,
+    payments,
+    auditLogs,
+  ]);
+
+  // Data orchestration: Sample Mode OR Local-First Device Storage OR Web Cloud Sync with Auto-Merge
   useEffect(() => {
     if (isSampleMode) {
+      localHydratedRef.current = false;
+      cloudStreamsReadyRef.current = false;
       const sample = createSampleDataset();
       setCategories(sample.categories);
       setPharmacies(sample.pharmacies);
@@ -372,22 +448,27 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    if (!authReady || !user || !isAuthorized) {
-      setCategories([]);
-      setPharmacies([]);
-      setMedicines([]);
-      setRawTransactions([]);
-      setPayments([]);
-      setAuditLogs([]);
+    if (!isCloudSignedIn || !user) {
+      cloudStreamsReadyRef.current = false;
+      mergedCloudUidRef.current = null;
+      const localSnap = loadLocalLedgerSnapshot();
+      setCategories(localSnap.categories);
+      setPharmacies(localSnap.pharmacies);
+      setMedicines(localSnap.medicines);
+      setRawTransactions(localSnap.transactions);
+      setPayments(localSnap.payments);
+      setAuditLogs(localSnap.auditLogs);
+      localHydratedRef.current = true;
       setDataLoading(false);
+      setDataError(null);
       return;
     }
 
-    setDataLoading(true);
+    // Signed-in authorized Web user -> live Firestore listeners + one-time non-destructive auto-merge of local records
+    cloudStreamsReadyRef.current = false;
     setDataError(null);
     const uid = user.uid;
 
-    // Load saved preferences from Firestore
     void loadUserSettingsDoc(uid)
       .then((docSettings) => {
         if (docSettings) {
@@ -403,43 +484,90 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         console.error('Failed loading user settings:', err);
       });
 
-    let loadedStreams = 0;
+    const latestCloud = {
+      categories: [] as CategoryRecord[],
+      pharmacies: [] as PharmacyRecord[],
+      medicines: [] as MedicineRecord[],
+      transactions: [] as TransactionRecord[],
+      payments: [] as PaymentRecord[],
+      auditLogs: [] as AuditLogRecord[],
+    };
     const seen = new Set<string>();
-    const markLoaded = (name: string, pending: boolean) => {
-      if (!seen.has(name)) {
-        seen.add(name);
-        loadedStreams += 1;
-        if (loadedStreams >= 6) {
-          setDataLoading(false);
-        }
+
+    const maybeAutoMergeLocalIntoCloud = () => {
+      if (seen.size < 6) return;
+      cloudStreamsReadyRef.current = true;
+      setDataLoading(false);
+
+      if (mergedCloudUidRef.current === uid) return;
+      mergedCloudUidRef.current = uid;
+
+      const localSnap = loadLocalLedgerSnapshot();
+      const { payload, missingCount } = computeMissingRecordsForTarget(localSnap, latestCloud);
+      if (missingCount > 0) {
+        const existingCloudIds = {
+          categories: new Set(latestCloud.categories.map((c) => c.id)),
+          pharmacies: new Set(latestCloud.pharmacies.map((p) => p.id)),
+          medicines: new Set(latestCloud.medicines.map((m) => m.id)),
+          transactions: new Set(latestCloud.transactions.map((tx) => tx.id)),
+          payments: new Set(latestCloud.payments.map((p) => p.id)),
+          auditLogs: new Set(latestCloud.auditLogs.map((l) => l.id)),
+        };
+        void restoreBackupToFirestore(uid, payload, existingCloudIds)
+          .then((res) => {
+            if (res.addedCount > 0) {
+              const msg =
+                language === 'bn'
+                  ? `লোকাল +${formatQuantity(res.addedCount, 'bn')}টি হিসাব ক্লাউডে অটো সিঙ্ক হয়েছে`
+                  : `Auto-synced +${res.addedCount} local records to Cloud`;
+              showToast(msg, 'success');
+            }
+          })
+          .catch((err) => {
+            console.error('Auto-merge local records into Firestore failed:', err);
+          });
       }
+    };
+
+    const markLoaded = (name: string, pending: boolean) => {
+      seen.add(name);
       setPendingFlags((prev) =>
         prev[name] === pending ? prev : { ...prev, [name]: pending },
       );
+      maybeAutoMergeLocalIntoCloud();
     };
 
     const unsubscribe = subscribeOwnerLedger(uid, {
       onCategories: (items, pending) => {
-        setCategories(items.sort((a, b) => a.name.localeCompare(b.name)));
+        const sorted = items.sort((a, b) => a.name.localeCompare(b.name));
+        latestCloud.categories = sorted;
+        setCategories(sorted);
         markLoaded('categories', pending);
       },
       onPharmacies: (items, pending) => {
-        setPharmacies(items.sort((a, b) => a.name.localeCompare(b.name)));
+        const sorted = items.sort((a, b) => a.name.localeCompare(b.name));
+        latestCloud.pharmacies = sorted;
+        setPharmacies(sorted);
         markLoaded('pharmacies', pending);
       },
       onMedicines: (items, pending) => {
-        setMedicines(items.sort((a, b) => a.name.localeCompare(b.name)));
+        const sorted = items.sort((a, b) => a.name.localeCompare(b.name));
+        latestCloud.medicines = sorted;
+        setMedicines(sorted);
         markLoaded('medicines', pending);
       },
       onTransactions: (items, pending) => {
+        latestCloud.transactions = items;
         setRawTransactions(items);
         markLoaded('transactions', pending);
       },
       onPayments: (items, pending) => {
+        latestCloud.payments = items;
         setPayments(items);
         markLoaded('payments', pending);
       },
       onAuditLogs: (items, pending) => {
+        latestCloud.auditLogs = items;
         setAuditLogs(items);
         markLoaded('auditLogs', pending);
       },
@@ -450,15 +578,16 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
     });
 
     return unsubscribe;
-  }, [authReady, user, isAuthorized, isSampleMode]);
+  }, [isSampleMode, isCloudSignedIn, user, language, showToast]);
 
   const syncStatus: SyncStatus = useMemo(() => {
     if (isSampleMode) return 'sample';
+    if (!isCloudSignedIn) return 'local';
     if (dataError) return 'error';
     if (!isOnline) return 'offline';
     if (Object.values(pendingFlags).some(Boolean)) return 'syncing';
     return 'synced';
-  }, [isSampleMode, dataError, isOnline, pendingFlags]);
+  }, [isSampleMode, isCloudSignedIn, dataError, isOnline, pendingFlags]);
 
   // Keep pharmacy category labels dynamically aligned with the active category catalog
   const syncedPharmacies = useMemo(() => {
@@ -491,8 +620,17 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
     [syncedPharmacies, enrichedTransactions],
   );
 
-  // Auth Actions
+  // Auth Actions (Web optional Cloud Sync only)
   const signInWithGoogle = useCallback(async () => {
+    if (nativeAndroid) {
+      showToast(
+        language === 'bn'
+          ? 'অ্যান্ড্রয়েড অ্যাপে ১-ট্যাপ ড্রাইভ ব্যাকআপ ব্যবহার করুন।'
+          : 'Use 1-tap Backup to Drive right here in Settings.',
+        'info',
+      );
+      return;
+    }
     setAuthLoading(true);
     setAuthError(null);
     try {
@@ -518,15 +656,43 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setAuthLoading(false);
     }
-  }, [t.auth.authFailed, t.auth.popupClosed]);
+  }, [language, nativeAndroid, showToast, t.auth.authFailed, t.auth.popupClosed]);
 
   const signOut = useCallback(async () => {
     if (isSampleMode) {
       setIsSampleMode(false);
       return;
     }
-    await firebaseSignOut(auth);
-  }, [isSampleMode]);
+    if (user) {
+      // Ensure latest snapshot is safely preserved on-device before disconnecting Cloud Sync
+      saveLocalLedgerSnapshot({
+        categories,
+        pharmacies,
+        medicines,
+        transactions: rawTransactions,
+        payments,
+        auditLogs,
+      });
+      await firebaseSignOut(auth);
+      showToast(
+        language === 'bn'
+          ? 'ক্লাউড ডিসকানেক্ট হয়েছে — আপনার হিসাব ফোনেই সেভ আছে'
+          : 'Disconnected from Cloud — your ledger stays saved on this device',
+        'info',
+      );
+    }
+  }, [
+    auditLogs,
+    categories,
+    isSampleMode,
+    language,
+    medicines,
+    payments,
+    pharmacies,
+    rawTransactions,
+    showToast,
+    user,
+  ]);
 
   const enterSampleMode = useCallback(() => {
     setAuthError(null);
@@ -540,7 +706,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
   // Preferences persistence
   const persistPreferences = useCallback(
     async (next: { language: AppLanguage; theme: AppTheme; currencyCode: CurrencyCode }) => {
-      if (isSampleMode || !user || !isAuthorized) return;
+      if (!isCloudSignedIn || !user) return;
       const sym =
         SUPPORTED_CURRENCIES.find((c) => c.code === next.currencyCode)?.symbol ?? '৳';
       await saveUserSettingsDoc(
@@ -556,7 +722,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
       );
       settingsExistRef.current = true;
     },
-    [isSampleMode, user, isAuthorized],
+    [isCloudSignedIn, user],
   );
 
   const setLanguage = useCallback(
@@ -583,6 +749,8 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
     [language, persistPreferences, theme],
   );
 
+  const localOwnerId = isSampleMode ? 'sample_owner' : 'local_owner';
+
   // Category CRUD
   const addCategory = useCallback(
     async (name: string): Promise<string> => {
@@ -591,12 +759,12 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
       if (findDuplicateCategory(categories, cleanName)) {
         throw new Error(t.validation.categoryDuplicate);
       }
-      if (isSampleMode) {
+      if (isLocalOnly) {
         const now = new Date().toISOString();
         const id = generateStableId('cat');
         const nextCat: CategoryRecord = {
           id,
-          ownerId: 'sample_owner',
+          ownerId: localOwnerId,
           name: cleanName,
           normalizedName: normalizeName(cleanName),
           createdAt: now,
@@ -608,7 +776,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
       if (!user) throw new Error('Not authenticated');
       return createCategoryDoc(user.uid, cleanName);
     },
-    [categories, isSampleMode, t.validation.categoryDuplicate, t.validation.categoryNameRequired, user],
+    [categories, isLocalOnly, localOwnerId, t.validation.categoryDuplicate, t.validation.categoryNameRequired, user],
   );
 
   const renameCategory = useCallback(
@@ -619,7 +787,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         throw new Error(t.validation.categoryDuplicate);
       }
       const affectedIds = pharmacies.filter((p) => p.categoryId === id).map((p) => p.id);
-      if (isSampleMode) {
+      if (isLocalOnly) {
         const now = new Date().toISOString();
         setCategories((prev) =>
           prev
@@ -637,13 +805,13 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
       }
       await updateCategoryDoc(id, cleanName, affectedIds);
     },
-    [categories, isSampleMode, pharmacies, t.validation.categoryDuplicate, t.validation.categoryNameRequired],
+    [categories, isLocalOnly, pharmacies, t.validation.categoryDuplicate, t.validation.categoryNameRequired],
   );
 
   const removeCategory = useCallback(
     async (id: string): Promise<void> => {
       const affectedIds = pharmacies.filter((p) => p.categoryId === id).map((p) => p.id);
-      if (isSampleMode) {
+      if (isLocalOnly) {
         setCategories((prev) => prev.filter((c) => c.id !== id));
         setPharmacies((prev) =>
           prev.map((p) =>
@@ -654,7 +822,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
       }
       await deleteCategoryDoc(id, affectedIds);
     },
-    [isSampleMode, pharmacies],
+    [isLocalOnly, pharmacies],
   );
 
   // Pharmacy CRUD
@@ -678,12 +846,12 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         categoryId: cat?.id ?? '',
         categoryName: cat?.name ?? '',
       };
-      if (isSampleMode) {
+      if (isLocalOnly) {
         const now = new Date().toISOString();
         const id = generateStableId('ph');
         const nextPh: PharmacyRecord = {
           id,
-          ownerId: 'sample_owner',
+          ownerId: localOwnerId,
           normalizedName: normalizeName(cleanName),
           ...payload,
           createdAt: now,
@@ -695,7 +863,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
       if (!user) throw new Error('Not authenticated');
       return createPharmacyDoc(user.uid, payload);
     },
-    [categories, isSampleMode, pharmacies, t.validation.pharmacyDuplicate, t.validation.pharmacyNameRequired, user],
+    [categories, isLocalOnly, localOwnerId, pharmacies, t.validation.pharmacyDuplicate, t.validation.pharmacyNameRequired, user],
   );
 
   const editPharmacy = useCallback(
@@ -721,7 +889,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         categoryId: cat?.id ?? '',
         categoryName: cat?.name ?? '',
       };
-      if (isSampleMode) {
+      if (isLocalOnly) {
         const now = new Date().toISOString();
         setPharmacies((prev) =>
           prev
@@ -736,7 +904,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
       }
       await updatePharmacyDoc(id, payload);
     },
-    [categories, isSampleMode, pharmacies, t.validation.pharmacyDuplicate, t.validation.pharmacyNameRequired],
+    [categories, isLocalOnly, pharmacies, t.validation.pharmacyDuplicate, t.validation.pharmacyNameRequired],
   );
 
   const removePharmacy = useCallback(
@@ -745,13 +913,13 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
       if (hasLinkedTransactions) {
         throw new Error(t.validation.pharmacyHasTransactions);
       }
-      if (isSampleMode) {
+      if (isLocalOnly) {
         setPharmacies((prev) => prev.filter((p) => p.id !== id));
         return;
       }
       await deletePharmacyDoc(id);
     },
-    [isSampleMode, rawTransactions, t.validation.pharmacyHasTransactions],
+    [isLocalOnly, rawTransactions, t.validation.pharmacyHasTransactions],
   );
 
   // Medicine CRUD
@@ -763,12 +931,12 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
       if (existing) {
         throw new Error(t.medicines.duplicateError);
       }
-      if (isSampleMode) {
+      if (isLocalOnly) {
         const now = new Date().toISOString();
         const id = generateStableId('med');
         const nextMed: MedicineRecord = {
           id,
-          ownerId: 'sample_owner',
+          ownerId: localOwnerId,
           name: cleanName,
           normalizedName: normalizeName(cleanName),
           createdAt: now,
@@ -780,7 +948,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
       if (!user) throw new Error('Not authenticated');
       return createMedicineDoc(user.uid, cleanName);
     },
-    [isSampleMode, medicines, t.medicines.duplicateError, t.validation.medicineRequired, user],
+    [isLocalOnly, localOwnerId, medicines, t.medicines.duplicateError, t.validation.medicineRequired, user],
   );
 
   const renameMedicine = useCallback(
@@ -790,7 +958,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
       if (findDuplicateMedicine(medicines, cleanName, id)) {
         throw new Error(t.medicines.duplicateError);
       }
-      if (isSampleMode) {
+      if (isLocalOnly) {
         const now = new Date().toISOString();
         setMedicines((prev) =>
           prev
@@ -805,18 +973,18 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
       }
       await updateMedicineDoc(id, cleanName);
     },
-    [isSampleMode, medicines, t.medicines.duplicateError, t.validation.medicineRequired],
+    [isLocalOnly, medicines, t.medicines.duplicateError, t.validation.medicineRequired],
   );
 
   const removeMedicine = useCallback(
     async (id: string): Promise<void> => {
-      if (isSampleMode) {
+      if (isLocalOnly) {
         setMedicines((prev) => prev.filter((m) => m.id !== id));
         return;
       }
       await deleteMedicineDoc(id);
     },
-    [isSampleMode],
+    [isLocalOnly],
   );
 
   // Transaction Create (with auto-save to shared medicine list if new)
@@ -838,10 +1006,10 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
       const cleanMedName = sanitizeText(input.medicineName, 140);
       const existingMed = findDuplicateMedicine(medicines, cleanMedName);
       let medicineId = existingMed?.id ?? '';
-      let resolvedMedName = existingMed?.name ?? cleanMedName;
+      const resolvedMedName = existingMed?.name ?? cleanMedName;
 
       if (!existingMed && input.saveNewMedicine !== false) {
-        if (isSampleMode) {
+        if (isLocalOnly) {
           const now = new Date().toISOString();
           medicineId = generateStableId('med');
           setMedicines((prev) =>
@@ -849,7 +1017,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
               ...prev,
               {
                 id: medicineId,
-                ownerId: 'sample_owner',
+                ownerId: localOwnerId,
                 name: cleanMedName,
                 normalizedName: normalizeName(cleanMedName),
                 createdAt: now,
@@ -862,13 +1030,13 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      if (isSampleMode) {
+      if (isLocalOnly) {
         const now = new Date().toISOString();
         const id = generateStableId('tx');
         const cleanAmt = input.totalAmount === null ? null : roundMoney(input.totalAmount);
         const newTx: TransactionRecord = {
           id,
-          ownerId: 'sample_owner',
+          ownerId: localOwnerId,
           pharmacyId: pharmacy.id,
           pharmacyName: pharmacy.name,
           type: input.type,
@@ -902,7 +1070,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         notes: input.notes,
       });
     },
-    [isSampleMode, medicines, pharmacies, t.validation.pharmacyRequired, user],
+    [isLocalOnly, localOwnerId, medicines, pharmacies, t.validation.pharmacyRequired, user],
   );
 
   // Audited Transaction Edit / Add Amount
@@ -931,7 +1099,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
       const existingMed = findDuplicateMedicine(medicines, cleanMedName);
       let medicineId = existingMed?.id ?? tx.medicineId;
       if (!existingMed && cleanMedName) {
-        if (isSampleMode) {
+        if (isLocalOnly) {
           const now = new Date().toISOString();
           medicineId = generateStableId('med');
           setMedicines((prev) =>
@@ -939,7 +1107,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
               ...prev,
               {
                 id: medicineId,
-                ownerId: 'sample_owner',
+                ownerId: localOwnerId,
                 name: cleanMedName,
                 normalizedName: normalizeName(cleanMedName),
                 createdAt: now,
@@ -959,11 +1127,11 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
           ? roundMoney(nextTotal - tx.totalAmount)
           : nextTotal;
 
-      if (isSampleMode) {
+      if (isLocalOnly) {
         const now = new Date().toISOString();
         const auditEntry: AuditLogRecord = {
           id: generateStableId('aud'),
-          ownerId: 'sample_owner',
+          ownerId: localOwnerId,
           entityType: 'transaction',
           entityId: tx.id,
           transactionId: tx.id,
@@ -1033,7 +1201,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         },
       );
     },
-    [isSampleMode, medicines, t.validation.adjustmentBelowPaid, t.validation.cannotClearPaidAmount, user],
+    [isLocalOnly, localOwnerId, medicines, t.validation.adjustmentBelowPaid, t.validation.cannotClearPaidAmount, user],
   );
 
   // Correction Entry (explicit signed adjustment to monetary amount)
@@ -1053,11 +1221,11 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         throw new Error(t.validation.adjustmentBelowPaid);
       }
 
-      if (isSampleMode) {
+      if (isLocalOnly) {
         const now = new Date().toISOString();
         const auditEntry: AuditLogRecord = {
           id: generateStableId('aud'),
-          ownerId: 'sample_owner',
+          ownerId: localOwnerId,
           entityType: 'transaction',
           entityId: tx.id,
           transactionId: tx.id,
@@ -1106,7 +1274,7 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         },
       );
     },
-    [isSampleMode, t.validation.adjustmentBelowPaid, t.validation.adjustmentInvalid, user],
+    [isLocalOnly, localOwnerId, t.validation.adjustmentBelowPaid, t.validation.adjustmentInvalid, user],
   );
 
   // Record Payment
@@ -1128,12 +1296,12 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         throw new Error(t.validation.paymentExceedsRemaining);
       }
 
-      if (isSampleMode) {
+      if (isLocalOnly) {
         const now = new Date().toISOString();
         const id = generateStableId('pay');
         const nextPay: PaymentRecord = {
           id,
-          ownerId: 'sample_owner',
+          ownerId: localOwnerId,
           transactionId: input.transaction.id,
           pharmacyId: input.transaction.pharmacyId,
           transactionType: input.transaction.type,
@@ -1159,7 +1327,8 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
       });
     },
     [
-      isSampleMode,
+      isLocalOnly,
+      localOwnerId,
       t.validation.paymentExceedsRemaining,
       t.validation.paymentInvalidAmount,
       t.validation.paymentNoAmount,
@@ -1190,11 +1359,11 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      if (isSampleMode) {
+      if (isLocalOnly) {
         const now = new Date().toISOString();
         const auditEntry: AuditLogRecord = {
           id: generateStableId('aud'),
-          ownerId: 'sample_owner',
+          ownerId: localOwnerId,
           entityType: 'payment',
           entityId: payment.id,
           transactionId: payment.transactionId,
@@ -1235,12 +1404,48 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
       if (!user) throw new Error('Not authenticated');
       await updatePaymentWithAudit(user.uid, payment, updates, reason);
     },
-    [enrichedTransactions, isSampleMode, t.validation.paymentEditExceeds, t.validation.paymentInvalidAmount, user],
+    [
+      enrichedTransactions,
+      isLocalOnly,
+      localOwnerId,
+      t.validation.paymentEditExceeds,
+      t.validation.paymentInvalidAmount,
+      user,
+    ],
   );
 
-  // Safe Non-Overwriting Backup Restore
+  // Safe Non-Overwriting Backup Restore & Merge
   const restoreBackup = useCallback(
     async (payload: BackupPayload): Promise<{ addedCount: number; skippedCount: number }> => {
+      if (isLocalOnly) {
+        const { merged, addedCount, skippedCount } = mergeLedgerSnapshots(
+          {
+            categories,
+            pharmacies,
+            medicines,
+            transactions: rawTransactions,
+            payments,
+            auditLogs,
+          },
+          {
+            categories: payload.categories.map((c) => ({ ...c, ownerId: localOwnerId })),
+            pharmacies: payload.pharmacies.map((p) => ({ ...p, ownerId: localOwnerId })),
+            medicines: payload.medicines.map((m) => ({ ...m, ownerId: localOwnerId })),
+            transactions: payload.transactions.map((tx) => ({ ...tx, ownerId: localOwnerId })),
+            payments: payload.payments.map((p) => ({ ...p, ownerId: localOwnerId })),
+            auditLogs: payload.auditLogs.map((l) => ({ ...l, ownerId: localOwnerId })),
+          },
+        );
+        setCategories(merged.categories);
+        setPharmacies(merged.pharmacies);
+        setMedicines(merged.medicines);
+        setRawTransactions(merged.transactions);
+        setPayments(merged.payments);
+        setAuditLogs(merged.auditLogs);
+        return { addedCount, skippedCount };
+      }
+
+      if (!user) throw new Error('Not authenticated');
       const existingIds = {
         categories: new Set(categories.map((c) => c.id)),
         pharmacies: new Set(pharmacies.map((p) => p.id)),
@@ -1249,80 +1454,38 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
         payments: new Set(payments.map((p) => p.id)),
         auditLogs: new Set(auditLogs.map((l) => l.id)),
       };
-
-      if (isSampleMode) {
-        let addedCount = 0;
-        let skippedCount = 0;
-
-        const newCats = payload.categories.filter((c) => {
-          if (existingIds.categories.has(c.id)) {
-            skippedCount++;
-            return false;
-          }
-          addedCount++;
-          return true;
-        });
-        const newPhs = payload.pharmacies.filter((p) => {
-          if (existingIds.pharmacies.has(p.id)) {
-            skippedCount++;
-            return false;
-          }
-          addedCount++;
-          return true;
-        });
-        const newMeds = payload.medicines.filter((m) => {
-          if (existingIds.medicines.has(m.id)) {
-            skippedCount++;
-            return false;
-          }
-          addedCount++;
-          return true;
-        });
-        const newTxs = payload.transactions.filter((tx) => {
-          if (existingIds.transactions.has(tx.id)) {
-            skippedCount++;
-            return false;
-          }
-          addedCount++;
-          return true;
-        });
-        const newPays = payload.payments.filter((p) => {
-          if (existingIds.payments.has(p.id)) {
-            skippedCount++;
-            return false;
-          }
-          addedCount++;
-          return true;
-        });
-        const newLogs = payload.auditLogs.filter((l) => {
-          if (existingIds.auditLogs.has(l.id)) {
-            skippedCount++;
-            return false;
-          }
-          addedCount++;
-          return true;
-        });
-
-        if (newCats.length) setCategories((prev) => [...prev, ...newCats]);
-        if (newPhs.length) setPharmacies((prev) => [...prev, ...newPhs]);
-        if (newMeds.length) setMedicines((prev) => [...prev, ...newMeds]);
-        if (newTxs.length) setRawTransactions((prev) => [...prev, ...newTxs]);
-        if (newPays.length) setPayments((prev) => [...prev, ...newPays]);
-        if (newLogs.length) setAuditLogs((prev) => [...prev, ...newLogs]);
-
-        return { addedCount, skippedCount };
-      }
-
-      if (!user) throw new Error('Not authenticated');
       return restoreBackupToFirestore(user.uid, payload, existingIds);
     },
-    [auditLogs, categories, isSampleMode, medicines, payments, pharmacies, rawTransactions, user],
+    [auditLogs, categories, isLocalOnly, localOwnerId, medicines, payments, pharmacies, rawTransactions, user],
   );
+
+  const loadSampleDataIntoLocal = useCallback(async () => {
+    const sample = createSampleDataset();
+    const payload: BackupPayload = {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      app: 'MEDI list',
+      categories: sample.categories,
+      pharmacies: sample.pharmacies,
+      medicines: sample.medicines,
+      transactions: sample.transactions,
+      payments: sample.payments,
+      auditLogs: sample.auditLogs,
+    };
+    const res = await restoreBackup(payload);
+    showToast(
+      language === 'bn'
+        ? `নমুনা হিসাব যোগ হয়েছে (+${formatQuantity(res.addedCount, 'bn')})`
+        : `Sample ledger loaded (+${res.addedCount} records)`,
+      'success',
+    );
+  }, [language, restoreBackup, showToast]);
 
   const value: LedgerContextValue = {
     authReady,
     user,
     isAuthorized,
+    isCloudSignedIn,
     isSampleMode,
     authLoading,
     authError,
@@ -1330,6 +1493,9 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
     signOut,
     enterSampleMode,
     exitSampleMode,
+    loadSampleDataIntoLocal,
+    lastBackupAt,
+    recordBackupCompleted,
     language,
     t,
     theme,

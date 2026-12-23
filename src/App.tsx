@@ -5,7 +5,6 @@ import {
   Building2,
   CheckCircle2,
   CloudOff,
-  Download,
   Languages,
   LayoutDashboard,
   Moon,
@@ -18,7 +17,6 @@ import {
 } from 'lucide-react';
 import { LedgerProvider, useLedger } from './context/LedgerContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { AuthGate } from './components/AuthGate';
 import { DashboardView } from './components/DashboardView';
 import { PharmaciesView } from './components/PharmaciesView';
 import { MedicinesView } from './components/MedicinesView';
@@ -26,12 +24,9 @@ import { TransactionsView, type QuickActionMode } from './components/Transaction
 import { SettingsView } from './components/SettingsView';
 import { AddTransactionModal } from './components/AddTransactionModal';
 import { TransactionDetailModal } from './components/TransactionDetailModal';
-import { InstallHubModal } from './components/InstallHubModal';
 import { BrandLogo, PhoneFrame } from './components/PhoneFrame';
-import { usePWAInstall } from './hooks/usePWAInstall';
 import {
   hideAndroidSplash,
-  isNativeAndroid,
   registerAndroidBackHandler,
   syncAndroidStatusBar,
 } from './lib/androidBridge';
@@ -52,9 +47,6 @@ export interface TransactionFilterPreset {
 
 function AppShell() {
   const {
-    authReady,
-    user,
-    isAuthorized,
     isSampleMode,
     exitSampleMode,
     dataLoading,
@@ -82,27 +74,12 @@ function AppShell() {
   const [openAddPharmacySignal, setOpenAddPharmacySignal] = useState(0);
   const [openAddMedicineSignal, setOpenAddMedicineSignal] = useState(0);
   const [txFilterPreset, setTxFilterPreset] = useState<TransactionFilterPreset | null>(null);
-  const [installHubOpen, setInstallHubOpen] = useState(false);
   const scrollContainerRef = useRef<HTMLElement | null>(null);
-  const { isInstallable, isInstalled, install: triggerPwaInstall } = usePWAInstall();
 
-  const canShowInstall = !isNativeAndroid() && !isInstalled;
-  const installButtonLabel = language === 'bn' ? 'ইনস্টল' : 'Install';
-
-  const handleMobileInstallClick = async () => {
-    if (isInstallable) {
-      const accepted = await triggerPwaInstall();
-      if (accepted) return;
-    }
-    setInstallHubOpen(true);
-  };
-
-  // Hide native Android splash screen once auth state resolves
+  // Hide native Android splash screen immediately on mount (local-first instant launch)
   useEffect(() => {
-    if (authReady) {
-      void hideAndroidSplash();
-    }
-  }, [authReady]);
+    void hideAndroidSplash();
+  }, []);
 
   // Keep Android system status bar matched to active Light/Dark theme
   useEffect(() => {
@@ -127,10 +104,6 @@ function AppShell() {
   useEffect(() => {
     let cleanup = () => {};
     void registerAndroidBackHandler(() => {
-      if (installHubOpen) {
-        setInstallHubOpen(false);
-        return true;
-      }
       if (detailTransactionId) {
         setDetailTransactionId(null);
         return true;
@@ -153,33 +126,7 @@ function AppShell() {
       cleanup = fn;
     });
     return () => cleanup();
-  }, [installHubOpen, detailTransactionId, addTxModalOpen, selectedPharmacyId, activeTab]);
-
-  if (!authReady) {
-    return (
-      <PhoneFrame>
-        <div className="flex-1 flex flex-col items-center justify-center p-6 gap-3">
-          <BrandLogo size="lg" />
-          <p className="text-sm font-medium text-[#64748B] dark:text-[#94A3B8]">
-            {t.common.loading}
-          </p>
-        </div>
-      </PhoneFrame>
-    );
-  }
-
-  if (!isSampleMode && (!user || !isAuthorized)) {
-    return (
-      <PhoneFrame
-        showPreviewInstall={canShowInstall}
-        onOpenInstall={() => setInstallHubOpen(true)}
-        installLabel={installButtonLabel}
-      >
-        <AuthGate />
-        <InstallHubModal open={installHubOpen} onClose={() => setInstallHubOpen(false)} />
-      </PhoneFrame>
-    );
-  }
+  }, [detailTransactionId, addTxModalOpen, selectedPharmacyId, activeTab]);
 
   const navItems: Array<{
     id: NavTab;
@@ -320,11 +267,7 @@ function AppShell() {
   const viewKey = `${activeTab}-${selectedPharmacyId ?? 'root'}`;
 
   return (
-    <PhoneFrame
-      showPreviewInstall={canShowInstall}
-      onOpenInstall={() => setInstallHubOpen(true)}
-      installLabel={installButtonLabel}
-    >
+    <PhoneFrame>
       {/* Compact Native App Top Bar (52px) */}
       <header className="shrink-0 z-30 pt-safe sm:pt-0 bg-white/95 dark:bg-[#151920]/95 backdrop-blur-md border-b border-[#E2E8F0] dark:border-[#232934]">
         <div className="h-[52px] px-4 flex items-center justify-between gap-2">
@@ -352,17 +295,6 @@ function AppShell() {
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {canShowInstall && (
-              <button
-                type="button"
-                data-testid="mobile-install-btn"
-                onClick={() => void handleMobileInstallClick()}
-                aria-label={language === 'bn' ? 'ফোনে অ্যাপ ইনস্টল করুন' : 'Install app on phone'}
-                className="sm:hidden min-w-[44px] min-h-[44px] rounded-xl border border-[#0F766E]/30 dark:border-[#2DD4BF]/30 bg-[#0F766E]/10 dark:bg-[#2DD4BF]/12 text-[#0F766E] dark:text-[#2DD4BF] flex items-center justify-center active:scale-95 transition-all cursor-pointer"
-              >
-                <Download className="w-4 h-4" strokeWidth={2.2} />
-              </button>
-            )}
             <button
               type="button"
               onClick={() => {
@@ -398,7 +330,7 @@ function AppShell() {
         </div>
       </header>
 
-      {/* Sample Preview Banner (only when explicitly in Sample Mode) */}
+      {/* Sample Preview Banner (only when explicitly opened via ?autostart=1 / ?preview=demo) */}
       {isSampleMode && (
         <div className="shrink-0 bg-[#0B4F6C] text-white px-3.5 py-1.5 text-[11px] flex items-center justify-between gap-2">
           <span className="leading-snug truncate">{t.app.sampleModeBanner}</span>
@@ -407,12 +339,12 @@ function AppShell() {
             onClick={exitSampleMode}
             className="underline font-semibold text-[#99F6E4] hover:text-white whitespace-nowrap shrink-0 cursor-pointer"
           >
-            {t.app.exitSample}
+            {language === 'bn' ? 'নিজের হিসাবে ফিরুন' : 'My Ledger'}
           </button>
         </div>
       )}
 
-      {/* Offline Banner */}
+      {/* Offline Banner (only relevant when connected to Web Cloud Sync) */}
       {syncStatus === 'offline' && !isSampleMode && (
         <div className="shrink-0 bg-[#FEF3C7] dark:bg-[#451A03] text-[#92400E] dark:text-[#FDE68A] px-4 py-1.5 text-xs flex items-center gap-2">
           <CloudOff className="w-3.5 h-3.5 shrink-0" />
@@ -487,9 +419,7 @@ function AppShell() {
                   filterPreset={txFilterPreset}
                 />
               )}
-              {activeTab === 'settings' && (
-                <SettingsView onOpenInstallHub={() => setInstallHubOpen(true)} />
-              )}
+              {activeTab === 'settings' && <SettingsView />}
             </div>
           )}
         </main>
@@ -568,8 +498,6 @@ function AppShell() {
         openKey={detailOpenKey}
         onClose={() => setDetailTransactionId(null)}
       />
-
-      <InstallHubModal open={installHubOpen} onClose={() => setInstallHubOpen(false)} />
 
       {/* Mobile Toast Notification (scoped inside phone viewport) */}
       {toast && (

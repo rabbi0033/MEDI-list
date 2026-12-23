@@ -24,6 +24,11 @@ import {
   buildWhatsAppShareUrl,
   groupTransactionsByDate,
 } from './ledgerInsights';
+import {
+  computeMissingRecordsForTarget,
+  createEmptyLocalSnapshot,
+  mergeLedgerSnapshots,
+} from './localStore';
 import type {
   AuditLogRecord,
   CategoryRecord,
@@ -731,4 +736,116 @@ test('buildPharmacyStatementText and buildWhatsAppShareUrl format Bangla/English
   const waNoPhone = buildWhatsAppShareUrl('', 'Hello');
   assert.equal(waNoPhone, 'https://wa.me/?text=Hello');
 });
+
+test('mergeLedgerSnapshots merges unique records non-destructively and picks newer timestamp on collision', () => {
+  const olderIso = '2026-12-20T08:00:00.000Z';
+  const newerIso = '2026-12-22T15:30:00.000Z';
+
+  const localSnap = {
+    ...createEmptyLocalSnapshot(),
+    pharmacies: [
+      { ...pharmacyA, name: 'Pharmacy A Old', updatedAt: olderIso },
+      { ...pharmacyB, id: 'ph_local_only', name: 'Local Corner Pharma', updatedAt: newerIso },
+    ],
+    medicines: [
+      {
+        id: 'med_local',
+        ownerId: 'local_owner',
+        name: 'Napa Extra',
+        normalizedName: 'napa extra',
+        createdAt: olderIso,
+        updatedAt: olderIso,
+      },
+    ],
+  };
+
+  const incomingSnap = {
+    ...createEmptyLocalSnapshot(),
+    pharmacies: [
+      { ...pharmacyA, name: 'Pharmacy A Updated', updatedAt: newerIso },
+      { ...pharmacyB, id: 'ph_cloud_only', name: 'Cloud Depot', updatedAt: newerIso },
+    ],
+    medicines: [
+      {
+        id: 'med_cloud',
+        ownerId: 'owner_1',
+        name: 'Seclo 20',
+        normalizedName: 'seclo 20',
+        createdAt: newerIso,
+        updatedAt: newerIso,
+      },
+    ],
+  };
+
+  const result = mergeLedgerSnapshots(localSnap, incomingSnap);
+  assert.equal(result.addedCount, 2); // ph_cloud_only + med_cloud
+  assert.equal(result.skippedCount, 1); // ph_a collision
+  assert.equal(result.merged.pharmacies.length, 3);
+  assert.equal(result.merged.medicines.length, 2);
+  const mergedA = result.merged.pharmacies.find((p) => p.id === pharmacyA.id);
+  assert.equal(mergedA?.name, 'Pharmacy A Updated');
+});
+
+test('computeMissingRecordsForTarget returns only records absent from target snapshot', () => {
+  const localSnap = {
+    ...createEmptyLocalSnapshot(),
+    pharmacies: [pharmacyA, pharmacyB],
+    transactions: [
+      {
+        id: 'tx_shared',
+        ownerId: 'local_owner',
+        pharmacyId: pharmacyA.id,
+        pharmacyName: pharmacyA.name,
+        type: 'given' as const,
+        medicineId: 'med_1',
+        medicineName: 'Napa',
+        quantity: 2,
+        unit: 'boxes',
+        totalAmount: 200,
+        originalAmount: 200,
+        transactionDate: '2026-12-22',
+        notes: '',
+        editCount: 0,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      },
+      {
+        id: 'tx_local_new',
+        ownerId: 'local_owner',
+        pharmacyId: pharmacyB.id,
+        pharmacyName: pharmacyB.name,
+        type: 'received' as const,
+        medicineId: 'med_2',
+        medicineName: 'Sergel 20',
+        quantity: 1,
+        unit: 'boxes',
+        totalAmount: 350,
+        originalAmount: 350,
+        transactionDate: '2026-12-22',
+        notes: '',
+        editCount: 0,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      },
+    ],
+  };
+
+  const cloudSnap = {
+    ...createEmptyLocalSnapshot(),
+    pharmacies: [pharmacyA],
+    transactions: [localSnap.transactions[0]],
+  };
+
+  const diff = computeMissingRecordsForTarget(localSnap, cloudSnap);
+  assert.equal(diff.missingCount, 2); // pharmacyB + tx_local_new
+  assert.deepEqual(
+    diff.payload.pharmacies.map((p) => p.id),
+    [pharmacyB.id],
+  );
+  assert.deepEqual(
+    diff.payload.transactions.map((tx) => tx.id),
+    ['tx_local_new'],
+  );
+});
+
 
